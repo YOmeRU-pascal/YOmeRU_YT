@@ -1,165 +1,148 @@
-# YTKACE
+<div align="center">
 
-An open-source YouTube enhancement for iOS.
+# YOmeRU YT
 
-News, test builds and giveaways: [Telegram](https://t.me/ytkace)
+**iOS'ta YouTube için reklam engelleme, video indirme ve ayrıntılı ayarlar sunan Türkçe bir eklenti**<br>
+*A YouTube tweak for iOS with ad blocking, downloads and detailed settings, in Turkish*
+
+![Version](https://img.shields.io/badge/version-1.3.1-8B5CF6)
+![YouTube](https://img.shields.io/badge/YouTube-21.51.1-EC4899)
+![iOS](https://img.shields.io/badge/iOS-15.0%2B-black)
+![Rootless](https://img.shields.io/badge/jailbreak-rootless-F59E0B)
+[![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
+[Türkçe](#türkçe) · [English](#english) · [Bağış / Donate](https://buymeacoffee.com/yomeru)
+
+</div>
+
+> [!NOTE]
+> Bu proje, itzzace'in [YTKACE](https://github.com/itzzace/ytkace) projesinin değiştirilmiş bir sürümüdür (Aralık 2026).<br>
+> This is a modified version of [YTKACE](https://github.com/itzzace/ytkace) by itzzace (December 2026).
+
+---
+
+# Türkçe
+
+## Neler değişti?
+
+- **Türkçe arayüz:** Ayarlar, indirme menüleri, oynatıcı düğmeleri ve uyarılar varsayılan olarak Türkçedir. Dili Ayarlar → Genel → Dil bölümünden değiştirebilirsiniz.
+- **Doğrudan galeriye kaydetme:** İndirilen videolar paylaşım menüsü açılmadan Fotoğraflar'a kaydedilir ve "Galeriye kaydedildi" bildirimi görünür.
+- **Gereksiz dönüştürme yok:** 1080p ve altında H.264 sürümü olan videolar yeniden kodlanmadan, özgün boyutlarına yakın kaydedilir. Fotoğraflar VP9 ve AV1 kabul etmediği için yalnızca bu videolar (genellikle 2K ve 4K) HEVC'ye dönüştürülür. Dönüştürme başarısız olursa video uygulama kitaplığında kalır.
+- **Yeni görünüm:** YOmeRU YT adı ve el yazısı görünümlü, renk geçişli ayar başlığı.
+
+## Özellikler
+
+| Alan | İçerik |
+|---|---|
+| Reklam engelleme | Video, akış ve Shorts reklamları, ürün etiketleri, Premium önerileri |
+| İndirme | Video, ses, Shorts ve oynatma listesi; kalite ve ses dili seçimi, altyazı ekleme |
+| Oynatma | Arka planda oynatma, Resim İçinde Resim, döngü, uyku zamanlayıcısı, varsayılan hız ve kalite |
+| SponsorBlock ve DeArrow | Sponsorlu bölümleri atlama, topluluk başlıkları ve küçük resimleri |
+| Return YouTube Dislike | Videolarda ve Shorts'ta beğenmeme sayısı |
+| Arayüz | OLED siyah, Liquid Glass, sekme düzenleme, Shorts ve ana sayfa temizliği |
+
+## Video ve ses indirme
+
+1. Ayarlar → İndirilenler → **İndirme Düğmesi** seçeneğini açın. Bu seçenek başlangıçta kapalıdır.
+2. Videoyu açıp indirme düğmesine dokunun.
+3. Videoyu veya sesi seçin, ardından listeden kaliteyi belirleyin. Listede yalnızca o videoda bulunan ve cihazınızın çözebildiği kaliteler görünür.
+
+Her seferinde sormaması için aynı sayfadaki **Video Kalitesi** ayarından varsayılan bir kalite seçebilirsiniz. Ses dosyaları **M4A** olarak uygulama kitaplığına kaydedilir. MP3 desteklenmez.
+
+## Gereksinimler
+
+- Rootless jailbreak ve iOS 15.0 veya üzeri
+- YouTube 21.51.1 (bu YouTube sürümü iOS 17 ister)
+
+## Kurulum
+
+1. [Releases](https://github.com/YOmeRU-pascal/YOmeRU_YT/releases) sayfasından `.deb` dosyasını indirin. Dosya yoksa [kaynaktan derleyin](#kaynaktan-derleme).
+2. Dosyayı Sileo veya Zebra gibi bir paket yöneticisiyle kurun.
+3. YouTube'u tamamen kapatıp yeniden açın.
+
+> [!IMPORTANT]
+> Paket kimliği YTKACE ile aynıdır (`com.itzzace.ytkace`). YTKACE kuruluysa bu paket onun yerine geçer ve ayarlarınız korunur. YTKACE deposu paket yöneticinizde ekliyse oradan gelen bir güncelleme bu sürümün üzerine yazabilir.
+
+## Ayarları açma
+
+YOmeRU YT sekmesindeki dişliye dokunun veya YouTube Ayarları'nda **YOmeRU YT** bölümünü açın.
+
+## Kaynaktan derleme
+
+[Theos](https://theos.dev) ve `iPhoneOS16.5.sdk` gerekir. Proje yolunda boşluk olmamalıdır; gerekirse klasörü önce boşluksuz bir yola kopyalayın.
+
+```bash
+make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
+```
+
+Paket `packages/` klasöründe oluşur.
+
+## Künye
+
+- **Özgün geliştirici:** [itzzace / YTKACE](https://github.com/itzzace/ytkace), MIT lisansı. Özgün projeyi [Ko-fi](https://ko-fi.com/itzzace) üzerinden destekleyebilirsiniz.
+- **Türkçe & Uyarlama:** [YOmeRU](https://github.com/YOmeRU-pascal/YOmeRU_YT)
+- **Üçüncü taraf bileşenler:** [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
+
+## Gizlilik
+
+Etkinleştirme hizmeti, analiz veya telemetri yoktur. Güncelleme Uyarıları açıksa günde bir kez GitHub'a bakılır.
+
+---
+
+# English
+
+## What changed?
+
+- **Turkish interface:** Settings, download menus, player buttons and alerts are in Turkish by default. To switch, open Ayarlar → Genel → Dil. The other 16 languages are still included.
+- **Straight to Photos:** Downloaded videos are saved to Photos without the share sheet, followed by a short notice.
+- **No needless conversion:** Videos with an H.264 version (1080p and below) are saved without re-encoding, close to their original size. Photos does not accept VP9 or AV1, so only those videos (usually 2K and 4K) are converted to HEVC. If the conversion fails, the video stays in the in-app library.
+- **New look:** The YOmeRU YT name and a handwritten gradient settings title.
 
 ## Features
 
 | Area | Included |
 |---|---|
-| Ad blocking | Video, feed and Shorts ads, Shorts sticker ads, product tags and Premium prompts |
-| Downloads | Video, audio, Shorts and whole-playlist downloads, with a default quality, audio language and embedded subtitles; save to the library, Photos or the share sheet; sorting; backup and restore |
-| Queue | Play next or play last without Premium, with reorder, swipe to remove, shuffle, loop and clear |
-| Playback | Background audio, PiP, loop, sleep timer, default speed and quality, custom hold speed, auto fullscreen, zoom past 8x, end time, lock screen skip, Keep Playing and an HLS playback fix |
-| Player | Speed, quality, loop, PiP and sleep timer buttons; hide any player or fullscreen button; keep controls visible; remove dimming, end screens and autoplay prompts |
-| Gestures | Brightness and volume swipes with a YouTube volume boost, swipe, hold and tap to seek, custom double tap and two-finger tap to pause |
-| Captions | Default captions and language, captions on AirPlay, and a transcript button to copy or share them |
-| SponsorBlock | Category controls, progress markers, skip modes, skip notices and sounds, a player button to vote and submit segments, and DeArrow titles and thumbnails |
-| Return YouTube Dislike | Dislike counts on videos and Shorts, with optional vote submission |
-| Shorts | Limit, auto-scroll, play once, speed, progress bar, pinch to fullscreen, button cleanup, and hiding live Shorts, posts and pause suggestions |
-| Home & Feed | Normal Home layout, stop feed previews, and remove Shorts shelves, mixes, posts, live videos, playables, AI summaries, filter chips and the Subscriptions channel list |
-| AI channels | Hide channels on the AiSList blocklist and report AI channels from the ⋯ menu |
-| Watch Page | Edit the button row; hide comments, comment GIFs and suggested videos |
-| Sharing and links | iOS share sheet, share at the current time, clean copied links and open links directly |
-| Interface | OLED black, 120 Hz on ProMotion screens, classic font, skip launch animation, menu and top bar cleanup, hold to copy text, enlarge avatars and save post images |
-| Liquid Glass | Glass tab bar, top bar buttons, menus, sheets, player buttons and YTKACE popups on iOS 26, with shrink on scroll and a selected tab color |
-| Tabs | Hide, reorder, rename and add YouTube destinations, with frosted or label-free tab bars |
-| iPhone Duo | System tab bar in every position, video above the crease with controls below when half open like a laptop, the status bar hidden over the watch page video, and fullscreen video moved clear of the camera |
-| Library | Downloaded video, Shorts and audio players with resume support |
-| Settings | Quick Setup on first launch, searchable settings, 17 languages and a native YouTube settings section |
+| Ad blocking | Video, feed and Shorts ads, product tags, Premium prompts |
+| Downloads | Video, audio, Shorts and playlists, with quality and audio language choice and embedded subtitles |
+| Playback | Background audio, Picture in Picture, loop, sleep timer, default speed and quality |
+| SponsorBlock and DeArrow | Skip sponsored segments, community titles and thumbnails |
+| Return YouTube Dislike | Dislike counts on videos and Shorts |
+| Interface | OLED black, Liquid Glass, tab editor, Shorts and Home cleanup |
 
-## Compatibility
+## Downloading
 
-- **iOS:** 15.0 and newer (tweak packages); the prebuilt IPAs follow their YouTube base
-- **Architecture:** arm64
-- **YTKACE:** 1.3.1
+Turn on the **Download Button** in Settings → Downloads (it is off at first), open a video, tap the button, then choose video or audio and a quality. Set **Video Quality** on the same page to skip the question. Audio is saved as **M4A** in the in-app library. MP3 is not supported.
 
-YouTube 21.51.1 requires iOS 17, so two IPAs are published:
+## Requirements
 
-| IPA | YouTube base | iOS |
-| --- | --- | --- |
-| `YTKACE_1.3.1_YouTube_iOS16_21.33.6.ipa` | 21.33.6 | 16.0 and newer |
-| `YTKACE_1.3.1_YouTube_21.51.1.ipa` | 21.51.1 | 17.0 and newer |
-
-Pick the 21.51.1 build unless you are on iOS 16. Either one installs with TrollStore or a developer-certificate sideloader.
-
-Need a certificate? [FlareStore](https://flarestore.vip/p/ytkace)
+- A rootless jailbreak on iOS 15.0 or newer
+- YouTube 21.51.1, which itself needs iOS 17
 
 ## Install
 
-**Jailbroken.** Add the repository in Sileo, Zebra or Cydia:
+Download the `.deb` from [Releases](https://github.com/YOmeRU-pascal/YOmeRU_YT/releases), or build it yourself, and install it with Sileo or Zebra. Then restart YouTube.
 
-```
-https://itzzace.github.io/ytkace/
-```
-
-Rootless and roothide packages are both published. The repository page also has an
-[Add to Sileo](https://itzzace.github.io/ytkace/) button.
-
-**Sideloaded.** Download the IPA for your iOS version from the [latest release](https://github.com/itzzace/ytkace/releases/latest) and install it with TrollStore, AltStore, SideStore or LiveContainer.
-
-**Open in YTKACE.** Sideloaded IPAs include a Safari extension that opens YouTube links in the app. Go to Settings → Apps → Safari → Extensions → Open in YTKACE (Settings → Safari on older iOS versions). Turn it on, set YouTube website access to **Allow**, then reload any open YouTube tabs.
+> [!IMPORTANT]
+> The package ID is the same as YTKACE (`com.itzzace.ytkace`), so this replaces YTKACE and keeps your settings. If the YTKACE repository is in your package manager, an update from there can overwrite this version.
 
 ## Build
 
-Fork the repository, enable Actions, open the **IPA** workflow and provide a direct link to a decrypted YouTube IPA you are legally allowed to use. The completed workflow provides the injected IPA as an artifact. The **Deb** workflow builds the tweak package.
+You need [Theos](https://theos.dev) and `iPhoneOS16.5.sdk`. The project path must not contain spaces.
 
-To build both IPAs in one run, fill in the second URL field as well: the workflow takes an iOS 16 base (21.33.6) and an optional iOS 17+ base (21.51.1), and uploads them as separate artifacts. Leaving the second field empty builds a single IPA.
+```bash
+make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
+```
 
-## Settings
+## Credits
 
-Open the YTKACE tab and tap the gear, or open YouTube Settings and choose YTKACE.
-Both pages carry the same options, and the YouTube Settings section has a search bar.
-
-## Screenshots
-
-<p align="center">
-  <img src="screenshots/framed/settings.png" width="220" alt="YTKACE settings">
-  <img src="screenshots/framed/video-download-menu.png" width="220" alt="Video download menu">
-  <img src="screenshots/framed/audio-player.png" width="220" alt="Audio player">
-</p>
-
-<p align="center">
-  <sub>Settings · Downloads · Audio Player</sub>
-</p>
-
-<p align="center">
-  <img src="screenshots/framed/glass-menu.png" width="220" alt="Liquid Glass menu">
-  <img src="screenshots/framed/glass-quality-sheet.png" width="220" alt="Liquid Glass quality sheet">
-  <img src="screenshots/framed/glass-download.png" width="220" alt="Liquid Glass download progress">
-</p>
-
-<p align="center">
-  <sub>Liquid Glass · Menus · Sheets · Tab Bar</sub>
-</p>
-
-<details>
-  <summary>More screenshots</summary>
-  <br>
-  <p align="center">
-    <img src="screenshots/framed/shorts-download-menu.png" width="190" alt="Shorts download menu">
-    <img src="screenshots/framed/tab-editor.png" width="190" alt="Tab editor">
-    <img src="screenshots/framed/download-progress.png" width="190" alt="Download progress">
-  </p>
-  <p align="center">
-    <img src="screenshots/framed/download-library.png" width="190" alt="Download library">
-    <img src="screenshots/framed/video-player.png" width="190" alt="Downloaded video player">
-    <img src="screenshots/framed/player-settings.png" width="190" alt="Player settings">
-  </p>
-  <p align="center">
-    <img src="screenshots/framed/sponsorblock-settings.png" width="190" alt="SponsorBlock settings">
-    <img src="screenshots/framed/audio-queue.png" width="190" alt="Audio queue">
-  </p>
-  <p align="center">
-    <img src="screenshots/framed/playlist-download.png" width="190" alt="Playlist download menu">
-    <img src="screenshots/framed/playlist-select.png" width="190" alt="Choosing videos from a playlist">
-    <img src="screenshots/framed/playlist-downloading.png" width="190" alt="Playlist downloading">
-  </p>
-  <p align="center">
-    <img src="screenshots/framed/library-playlists.png" width="190" alt="Downloaded playlists in the library">
-    <img src="screenshots/framed/playlist-queue.png" width="190" alt="Queue while playing a downloaded playlist">
-  </p>
-  <p align="center">
-    <img src="screenshots/framed/glass-settings.png" width="190" alt="Liquid Glass settings">
-    <img src="screenshots/framed/glass-share-sheet.png" width="190" alt="Liquid Glass share sheet">
-    <img src="screenshots/framed/glass-home.png" width="190" alt="Liquid Glass tab bar">
-  </p>
-</details>
+- **Original developer:** [itzzace / YTKACE](https://github.com/itzzace/ytkace), MIT License. You can support the original project on [Ko-fi](https://ko-fi.com/itzzace).
+- **Turkish & Adaptation:** [YOmeRU](https://github.com/YOmeRU-pascal/YOmeRU_YT)
+- **Third-party components:** [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
 
 ## Privacy
 
-YTKACE has no activation service, analytics or telemetry. Update Alerts, when on, checks GitHub once a day.
-
-## Notes
-
-The playback fix that shipped after 0.8.0 was taken from another project without credit and has been removed. The current Playback Fix is adapted from Mark02's YTPlaybackFix under the MIT license and is credited in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). If you find anything else that isn't credited, open an issue and it will be credited or removed.
-
-## Contributing
-
-Contributions are welcome — issues and pull requests both help.
-
-For bug reports, include your device, iOS version and YouTube version.
-
-For pull requests, keep each one focused on a single change and match the
-surrounding style. Two things worth knowing:
-
-- Hooks are installed by name through the helpers in `Tweak/Runtime/Hooking.h`,
-  not a hooking framework, so a missing class or selector fails quietly instead
-  of crashing on older YouTube versions.
-- New user-facing strings go through `YTKACELocalized` and belong in
-  `Resources/YTKACE.bundle/en.lproj/Localizable.strings`. Translations for the
-  other 14 languages can follow separately.
-
-Build instructions are above.
-
-## Donate
-
-If YTKACE is useful to you, you can support it on [Ko-fi](https://ko-fi.com/itzzace) or with crypto:
-
-- **BTC:** `bc1q6ahl2mghgq34r3w26yhwevsza0vl8436gugxke`
-- **LTC:** `LYQ2ivZ52d2zAsm896MwWEkPEi15WwprS4`
+No activation service, analytics or telemetry. Update Alerts, when on, checks GitHub once a day.
 
 ## License
 
-YTKACE source is available under the [MIT License](LICENSE). See [Third-Party Notices](THIRD_PARTY_NOTICES.md) for components and services with separate terms.
+[MIT](LICENSE)

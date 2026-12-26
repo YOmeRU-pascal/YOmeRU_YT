@@ -318,6 +318,7 @@ static void YTKACEPiPTurnOffSystemCaptions(AVPlayerItem *item) {
 }
 
 - (void)showError:(NSString *)message {
+    message = YTKACELocalized(message);
     [self hideLoading];
     Class alertClass = NSClassFromString(@"YTAlertView");
     SEL infoDialog = NSSelectorFromString(@"infoDialog");
@@ -329,13 +330,13 @@ static void YTKACEPiPTurnOffSystemCaptions(AVPlayerItem *item) {
         if ([alert respondsToSelector:setTitle] &&
             [alert respondsToSelector:setSubtitle] &&
             [alert respondsToSelector:show]) {
-            ((void (*)(id, SEL, id))objc_msgSend)(alert, setTitle, @"Picture in Picture");
+            ((void (*)(id, SEL, id))objc_msgSend)(alert, setTitle, YTKACELocalized(@"Picture in Picture"));
             ((void (*)(id, SEL, id))objc_msgSend)(alert, setSubtitle, message);
             ((void (*)(id, SEL))objc_msgSend)(alert, show);
             return;
         }
     }
-    YTKACEShowNotice([NSString stringWithFormat:@"Picture in Picture\n%@", message]);
+    YTKACEShowNotice([NSString stringWithFormat:@"%@\n%@", YTKACELocalized(@"Picture in Picture"), message]);
 }
 
 - (void)stopObservingItem {

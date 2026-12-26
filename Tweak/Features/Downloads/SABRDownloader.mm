@@ -2,6 +2,7 @@
 #import "DownloadLog.h"
 #import "StreamResolver.h"
 #import "DirectDownloader.h"
+#import "../../Runtime/Localization.h"
 #import "../../Runtime/Preferences.h"
 #import "../../YTKACE.h"
 
@@ -633,7 +634,7 @@ static NSData *YTKACESABRClientInfo(void) {
 
 - (NSError *)error:(NSString *)message code:(NSInteger)code {
     return [NSError errorWithDomain:YTKACESABRErrorDomain code:code
-        userInfo:@{NSLocalizedDescriptionKey: message ?: @"SABR failed"}];
+        userInfo:@{NSLocalizedDescriptionKey: YTKACELocalized(message ?: @"SABR failed")}];
 }
 
 - (YTKACESABRTrack *)trackForItag:(NSInteger)itag xtags:(NSString *)xtags {
@@ -1645,9 +1646,9 @@ NSUInteger YTKACEPurgeDownloadScratch(BOOL includeActive) {
     }
     if (attestation || rejected) {
         NSString *message = attestation
-            ? [NSString stringWithFormat:@"YouTube requires stream authorization (%ld).",
+            ? [NSString stringWithFormat:YTKACELocalized(@"YouTube requires stream authorization (%ld)."),
                 (long)protectionStatus]
-            : [NSString stringWithFormat:@"YouTube rejected the SABR request (%@/%ld).",
+            : [NSString stringWithFormat:YTKACELocalized(@"YouTube rejected the SABR request (%@/%ld)."),
                 rejectionType ?: @"unknown", (long)rejectionCode];
         NSError *error = [self error:message
             code:attestation ? 7 : 6];

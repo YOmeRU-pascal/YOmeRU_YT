@@ -1,6 +1,7 @@
 #import "DirectDownloader.h"
 #import "StreamResolver.h"
 #import "DownloadLog.h"
+#import "../../Runtime/Localization.h"
 #import "../../Runtime/Preferences.h"
 
 #import <objc/message.h>
@@ -60,7 +61,7 @@ static BOOL YTKACEDirectWaitWhilePaused(YTKACEDirectTask *task) {
 
 static NSError *YTKACEDirectError(NSInteger code, NSString *message) {
     return [NSError errorWithDomain:@"YTKACEDirect" code:code
-                           userInfo:@{NSLocalizedDescriptionKey: message}];
+                           userInfo:@{NSLocalizedDescriptionKey: YTKACELocalized(message)}];
 }
 
 static NSDictionary *YTKACEDirectContext(NSString *visitor) {

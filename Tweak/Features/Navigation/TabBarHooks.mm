@@ -130,7 +130,7 @@ static id YTKACEMakePivotItem(void) {
             rendererClass,
             factory,
             YTKACEPivotIdentifier,
-            @"YTKACE",
+            YTKACEDisplayName,
             77
         );
         id item = YTKACEValue(renderer, @"pivotBarItemRenderer");
@@ -160,7 +160,7 @@ static id YTKACEMakePivotItem(void) {
     id title = ((id (*)(id, SEL, id))objc_msgSend)(
         formattedClass,
         formattedSelector,
-        @"YTKACE"
+        YTKACEDisplayName
     );
     YTKACESetValue(itemRenderer, @"setTitle:", title);
 
@@ -1296,7 +1296,7 @@ static void YTKACEApplyDownloadIcon(UIView *view) {
     NSString *token = YTKACETabToken(view);
     NSString *text = nativeLabel.text ?: @"";
     BOOL exactIdentifier = [token isEqualToString:@"feytkace"];
-    BOOL exactLabel = [text caseInsensitiveCompare:@"YTKACE"] == NSOrderedSame;
+    BOOL exactLabel = [text caseInsensitiveCompare:YTKACEDisplayName] == NSOrderedSame;
     BOOL associated = [objc_getAssociatedObject(
         view,
         YTKACETabAssociation
@@ -1327,7 +1327,7 @@ static void YTKACEApplyDownloadIcon(UIView *view) {
     if (label == nil) {
         label = [[UILabel alloc] initWithFrame:CGRectZero];
         label.tag = 0x59414347;
-        label.text = @"YTKACE";
+        label.text = YTKACEDisplayName;
         label.font = nativeLabel.font ?: [UIFont systemFontOfSize:10.0];
         label.textAlignment = NSTextAlignmentCenter;
         label.autoresizingMask = UIViewAutoresizingFlexibleWidth |

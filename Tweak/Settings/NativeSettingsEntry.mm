@@ -24,7 +24,7 @@ static IMP OriginalSettingsGroupTitle;
 static IMP OriginalOrderedGroupCategories;
 static IMP OriginalSettingsCellLayout;
 
-typedef UIViewController * _Nonnull (^YTKACENativeBuilder)(void);
+typedef UIViewController * _Nullable (^YTKACENativeBuilder)(void);
 
 static NSArray<NSDictionary *> *YTKACENativeLayout(void) {
     NSMutableArray *layout = [NSMutableArray arrayWithArray:@[
@@ -37,11 +37,12 @@ static NSArray<NSDictionary *> *YTKACENativeLayout(void) {
             [layout addObject:@{@"kind": @"row", @"title": row[@"title"], @"id": row[@"id"]}];
         }
     }
-    [layout addObjectsFromArray:@[
-        @{@"kind": @"header", @"title": @"ABOUT"},
-        @{@"kind": @"row", @"title": @"itzzace", @"developer": @YES},
-        @{@"kind": @"footer"}
-    ]];
+    [layout addObject:@{@"kind": @"header", @"title": @"ABOUT"}];
+    for (NSDictionary *row in YTKACEAboutRows()) {
+        [layout addObject:@{@"kind": @"row", @"title": row[@"title"],
+                            @"developer": @([row[@"title"] isEqualToString:@"itzzace"])}];
+    }
+    [layout addObject:@{@"kind": @"footer"}];
     return layout;
 }
 
@@ -50,6 +51,13 @@ static NSDictionary *YTKACENativeMenuRow(NSString *title) {
         for (NSDictionary *row in section[@"rows"]) {
             if ([row[@"title"] isEqualToString:title]) return row;
         }
+    }
+    return nil;
+}
+
+static NSDictionary *YTKACENativeAboutRow(NSString *title) {
+    for (NSDictionary *row in YTKACEAboutRows()) {
+        if ([row[@"title"] isEqualToString:title]) return row;
     }
     return nil;
 }
@@ -80,7 +88,7 @@ static NSArray *YTKACEOrderedSettingsGroups(id receiver, SEL selector) {
 }
 
 static NSString *YTKACESettingsGroupTitle(id receiver, SEL selector, NSUInteger type) {
-    if (type == YTKACENativeSettingsGroup) return @"YTKACE";
+    if (type == YTKACENativeSettingsGroup) return YTKACEDisplayName;
     return OriginalSettingsGroupTitle == NULL ? nil :
         ((id (*)(id, SEL, NSUInteger))OriginalSettingsGroupTitle)(receiver, selector, type);
 }
@@ -94,7 +102,8 @@ static NSArray *YTKACEOrderedGroupCategories(id receiver, SEL selector, NSUInteg
 static NSString *YTKACENativeSettingsSubtitle(NSString *title) {
     NSString *value = YTKACENativeMenuRow(title)[@"detail"];
     if ([title isEqualToString:@"Downloads & Library"]) value = @"Saved video, audio, Shorts, imports and backups";
-    if ([title isEqualToString:@"itzzace"]) value = @"Developer";
+    NSDictionary *about = YTKACENativeAboutRow(title);
+    if (about != nil) return about[@"detail"];
     return value != nil ? YTKACELocalized(value) : nil;
 }
 
@@ -178,7 +187,7 @@ static UIImage *YTKACENativeSettingsIconImage(NSString *title) {
     if ([title isEqualToString:@"Downloads & Library"]) {
         return YTKACEDownloadTabImage(NO);
     }
-    NSString *symbol = [title isEqualToString:@"itzzace"] ? @"person.crop.circle" : YTKACENativeMenuRow(title)[@"symbol"];
+    NSString *symbol = (YTKACENativeAboutRow(title) ?: YTKACENativeMenuRow(title))[@"symbol"];
     return symbol.length != 0 ? [UIImage systemImageNamed:symbol] : nil;
 }
 
@@ -388,14 +397,11 @@ static void YTKACEUpdateNativeSettingsSection(id receiver, SEL selector,
             YTKACEDownloadsController *controller = [YTKACEDownloadsController new];
             controller.hidesSettingsButton = YES;
             return controller;
-        } copy],
-        @"itzzace": [^UIViewController *{
-            NSURL *URL = [NSURL URLWithString:@"https://github.com/itzzace/ytkace"];
-            [UIApplication.sharedApplication openURL:URL options:@{}
-                                   completionHandler:nil];
-            return nil;
         } copy]
     } mutableCopy];
+    for (NSDictionary *row in YTKACEAboutRows()) {
+        builders[row[@"title"]] = [^UIViewController *{ return YTKACEOpenAboutRow(row); } copy];
+    }
     for (NSDictionary *section in YTKACESettingsMenu()) {
         for (NSDictionary *row in section[@"rows"]) {
             NSString *pageID = row[@"id"];
@@ -442,10 +448,10 @@ static void YTKACEUpdateNativeSettingsSection(id receiver, SEL selector,
             ((void (*)(id, SEL, NSInteger))objc_msgSend)(icon, setIconType, 44);
         }
         ((void (*)(id, SEL, id, NSUInteger, id, id, id, BOOL))objc_msgSend)(
-            settingsController, modern, items, category, @"YTKACE", icon, nil, NO);
+            settingsController, modern, items, category, YTKACEDisplayName, icon, nil, NO);
     } else if ([settingsController respondsToSelector:legacy]) {
         ((void (*)(id, SEL, id, NSUInteger, id, id, BOOL))objc_msgSend)(
-            settingsController, legacy, items, category, @"YTKACE", nil, NO);
+            settingsController, legacy, items, category, YTKACEDisplayName, nil, NO);
     }
 }
 

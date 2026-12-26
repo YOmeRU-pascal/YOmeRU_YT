@@ -3,6 +3,7 @@
 #import "../../Runtime/Preferences.h"
 #import "../../Runtime/Localization.h"
 #import "../../UI/Notice.h"
+#import "../Downloads/DownloadCoordinator.h"
 #import "../Downloads/DownloadLog.h"
 
 #import <Foundation/Foundation.h>
@@ -48,12 +49,7 @@ static void YTKACEWriteImageDataToPhotos(NSData *data) {
         });
     };
 
-    if (@available(iOS 14.0, *)) {
-        [PHPhotoLibrary requestAuthorizationForAccessLevel:PHAccessLevelAddOnly
-                                                   handler:afterAuthorization];
-    } else {
-        [PHPhotoLibrary requestAuthorization:afterAuthorization];
-    }
+    YTKACERequestPhotosAccess(afterAuthorization);
 }
 
 static NSURL *YTKACEOriginalImageURL(NSURL *url) {

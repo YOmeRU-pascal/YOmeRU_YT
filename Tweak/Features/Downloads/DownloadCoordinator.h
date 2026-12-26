@@ -1,9 +1,12 @@
 #import <Foundation/Foundation.h>
+#import <Photos/Photos.h>
 #import <UIKit/UIKit.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
 FOUNDATION_EXPORT UIImage *YTKACEDownloadGlyphImage(void);
+
+FOUNDATION_EXPORT void YTKACERequestPhotosAccess(void (^handler)(PHAuthorizationStatus status));
 
 FOUNDATION_EXPORT void YTKACESaveVideoToPhotosFile(
     NSURL *url, void (^_Nullable completion)(BOOL success, NSError *_Nullable error));

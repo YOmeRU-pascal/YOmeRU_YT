@@ -798,7 +798,7 @@ static void YTKACEShortsDislikeShow(UIView *likeView, NSNumber *count) {
     UIView *view = YTKACEDislikeGet(node, @"view");
     UILabel *label = [view viewWithTag:YTKACEShortsDislikeLabelTag];
     label.text = count != nil ? YTKACEDislikeText(count.longLongValue) : YTKACELocalized(@"Dislike");
-    view.accessibilityLabel = count != nil ? [NSString stringWithFormat:@"%@ dislikes", label.text] : label.text;
+    view.accessibilityLabel = count != nil ? [NSString stringWithFormat:YTKACELocalized(@"%@ dislikes"), label.text] : label.text;
     NSString *videoID = objc_getAssociatedObject(likeView, YTKACEDislikeVideoAssociation);
     objc_setAssociatedObject(view, YTKACEShortsViewVideoAssociation, videoID, OBJC_ASSOCIATION_COPY_NONATOMIC);
     ((UIImageView *)[view viewWithTag:YTKACEShortsDislikeIconTag]).image =

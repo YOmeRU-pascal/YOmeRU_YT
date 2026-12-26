@@ -387,7 +387,7 @@ static void YTKACEAskToSkipSponsor(id controller, double start, double end,
         banner.layer.cornerRadius = 12.0;
         banner.translatesAutoresizingMaskIntoConstraints = NO;
         UILabel *label = [UILabel new];
-        label.text = [NSString stringWithFormat:@"%@ segment detected",
+        label.text = [NSString stringWithFormat:YTKACELocalized(@"%@ segment detected"),
                       YTKACESponsorCategoryTitle(category)];
         label.textColor = UIColor.whiteColor;
         label.font = [UIFont systemFontOfSize:14.0 weight:UIFontWeightSemibold];

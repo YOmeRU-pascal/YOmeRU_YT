@@ -167,7 +167,7 @@ void YTKACEBuildNativeOnesieRequest(
     if (state == nil) {
         completion(nil, NSNotFound, [NSError errorWithDomain:@"YTKACEOnesie"
             code:1 userInfo:@{NSLocalizedDescriptionKey:
-                @"No native Onesie session is available."}]);
+                YTKACELocalized(@"No native Onesie session is available.")}]);
         return;
     }
     NSInteger requestNumber = 0;
@@ -211,7 +211,7 @@ void YTKACEBuildNativeOnesieRequest(
         }
         completion(nil, requestNumber, [NSError errorWithDomain:@"YTKACEOnesie"
             code:2 userInfo:@{NSLocalizedDescriptionKey:
-                @"YouTube's native Onesie factory is unavailable."}]);
+                YTKACELocalized(@"YouTube's native Onesie factory is unavailable.")}]);
     });
 }
 
@@ -232,7 +232,7 @@ static id YTKACEOnesieRequest(id receiver,
     if (YTKACEPlaybackFixMode() == 2) {
         if (error != NULL) {
             *error = [NSError errorWithDomain:@"YTKACEHLS" code:1
-                userInfo:@{NSLocalizedDescriptionKey: @"Onesie is off for HLS streams."}];
+                userInfo:@{NSLocalizedDescriptionKey: YTKACELocalized(@"Onesie is off for HLS streams.")}];
         }
         return nil;
     }
@@ -263,7 +263,7 @@ static void YTKACEOnesieRequestAsync(id receiver,
     if (YTKACEPlaybackFixMode() == 2) {
         if (completion != nil) {
             completion(nil, [NSError errorWithDomain:@"YTKACEHLS" code:1
-                userInfo:@{NSLocalizedDescriptionKey: @"Onesie is off for HLS streams."}]);
+                userInfo:@{NSLocalizedDescriptionKey: YTKACELocalized(@"Onesie is off for HLS streams.")}]);
         }
         return;
     }
@@ -799,7 +799,7 @@ void YTKACEPreparePlayerWithRoute(NSString *videoID,
     if (service == nil || request == nil) {
         NSError *error = [NSError errorWithDomain:@"YTKACEPlayerPrepare" code:1
             userInfo:@{NSLocalizedDescriptionKey:
-                @"YouTube has not created a player request for this video."}];
+                YTKACELocalized(@"YouTube has not created a player request for this video.")}];
         completion(nil, error);
         return;
     }
@@ -828,7 +828,7 @@ void YTKACEPreparePlayerWithRoute(NSString *videoID,
         } else {
             NSError *error = [NSError errorWithDomain:@"YTKACEPlayerPrepare" code:2
                 userInfo:@{NSLocalizedDescriptionKey:
-                    @"YouTube's player service is unavailable."}];
+                    YTKACELocalized(@"YouTube's player service is unavailable.")}];
             completion(nil, error);
         }
     });
@@ -1193,7 +1193,7 @@ void YTKACEResolvePlayerResponse(NSString *videoID,
                                  YTKACEPlayerReloadCompletion completion) {
     if (videoID.length == 0) {
         completion(nil, [NSError errorWithDomain:@"YTKACEPlayerResolve" code:1
-            userInfo:@{NSLocalizedDescriptionKey: @"No video identifier."}]);
+            userInfo:@{NSLocalizedDescriptionKey: YTKACELocalized(@"No video identifier.")}]);
         return;
     }
     id cached = YTKACECachedPlayerResponse(videoID);
@@ -1244,7 +1244,7 @@ void YTKACEResolvePlayerResponse(NSString *videoID,
         completion(nil, [NSError errorWithDomain:@"YTKACEPlayerResolve" code:2
             userInfo:@{NSLocalizedDescriptionKey:
                 [NSString stringWithFormat:
-                    @"No player request template (service=%d context=%d).",
+                    YTKACELocalized(@"No player request template (service=%d context=%d)."),
                     service != nil, YTKACELastInnerTubeContext != nil]}]);
         return;
     }
@@ -1252,7 +1252,7 @@ void YTKACEResolvePlayerResponse(NSString *videoID,
     if (!YTKACESetValue(request, @"videoId", videoID)) {
         completion(nil, [NSError errorWithDomain:@"YTKACEPlayerResolve" code:3
             userInfo:@{NSLocalizedDescriptionKey:
-                @"YouTube's player request could not be retargeted."}]);
+                YTKACELocalized(@"YouTube's player request could not be retargeted.")}]);
         return;
     }
     YTKACESetValue(request, @"playlistId", @"");
@@ -1315,7 +1315,7 @@ void YTKACEReloadPlayer(NSString * _Nullable videoID,
     if ((OriginalMakePlayerRequest == NULL && OriginalMakePlaybackRequest == NULL) ||
         service == nil || request == nil || token.length == 0) {
         NSError *error = [NSError errorWithDomain:@"YTKACEPlayerReload" code:1
-            userInfo:@{NSLocalizedDescriptionKey: @"No matching YouTube player request is available."}];
+            userInfo:@{NSLocalizedDescriptionKey: YTKACELocalized(@"No matching YouTube player request is available.")}];
         completion(nil, error);
         return;
     }
@@ -1330,7 +1330,7 @@ void YTKACEReloadPlayer(NSString * _Nullable videoID,
         YTKACESetValue(mutableRequest, @"playbackContext", playback);
     if (!configured) {
         NSError *error = [NSError errorWithDomain:@"YTKACEPlayerReload" code:2
-            userInfo:@{NSLocalizedDescriptionKey: @"YouTube's reload request could not be configured."}];
+            userInfo:@{NSLocalizedDescriptionKey: YTKACELocalized(@"YouTube's reload request could not be configured.")}];
         completion(nil, error);
         return;
     }

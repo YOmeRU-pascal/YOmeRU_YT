@@ -1,5 +1,7 @@
 #import "../../YTKACE.h"
+#import "../../Runtime/Localization.h"
 #import "../../Runtime/Preferences.h"
+#import "../Downloads/DownloadCoordinator.h"
 #import "../../UI/Notice.h"
 
 #import <Photos/Photos.h>
@@ -344,14 +346,16 @@ static CGSize YTKACENativePoints(UIImage *image) {
 - (void)saveTapped {
     UIImage *image = _image;
     if (image == nil) return;
-    [PHPhotoLibrary.sharedPhotoLibrary performChanges:^{
-        [PHAssetChangeRequest creationRequestForAssetFromImage:image];
-    } completionHandler:^(BOOL success, __unused NSError *error) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            YTKACEShowNotice(success ? @"Profile picture saved" :
-                @"Profile picture could not be saved");
-        });
-    }];
+    YTKACERequestPhotosAccess(^(__unused PHAuthorizationStatus status) {
+        [PHPhotoLibrary.sharedPhotoLibrary performChanges:^{
+            [PHAssetChangeRequest creationRequestForAssetFromImage:image];
+        } completionHandler:^(BOOL success, __unused NSError *error) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                YTKACEShowNotice(success ? YTKACELocalized(@"Saved to Photos") :
+                    YTKACELocalized(@"Profile picture could not be saved"));
+            });
+        }];
+    });
 }
 
 @end

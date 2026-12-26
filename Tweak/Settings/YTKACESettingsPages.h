@@ -22,7 +22,10 @@ FOUNDATION_EXPORT void YTKACEStartupDestinations(
 FOUNDATION_EXPORT UIViewController *YTKACEMakeStartupPickerController(void);
 FOUNDATION_EXPORT UIViewController *YTKACEMakeWiFiQualityController(void);
 FOUNDATION_EXPORT UIViewController *YTKACEMakeCellularQualityController(void);
-FOUNDATION_EXPORT UIViewController *YTKACEMakeCreditsController(void);
+// Rows of the About section; title and detail are ready to show.
+FOUNDATION_EXPORT NSArray<NSDictionary<NSString *, NSString *> *> *YTKACEAboutRows(void);
+// The page for an About row, or nil after opening its link.
+FOUNDATION_EXPORT UIViewController *_Nullable YTKACEOpenAboutRow(NSDictionary<NSString *, NSString *> *row);
 FOUNDATION_EXPORT NSString *YTKACEPickerSummary(NSString *key,
                                                 NSArray<NSString *> *titles,
                                                 NSArray *values,

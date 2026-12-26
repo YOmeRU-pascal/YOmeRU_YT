@@ -209,6 +209,7 @@ void YTKACESetShortsNewFullscreen(UIView *container, BOOL fullscreen) {
 @property(nonatomic, assign) BOOL batchCaptions;
 @property(nonatomic, assign) BOOL batchCaptionDecided;
 @property(nonatomic, copy) NSString *batchCaptionLanguage;
+@property(nonatomic, strong) NSMutableDictionary<NSString *, AVAssetExportSession *> *photoExports;
 @property(nonatomic, strong) NSMutableArray<dispatch_block_t> *batchCaptionWaiting;
 @property(nonatomic, assign) BOOL batchCaptionEnding;
 @property(nonatomic, strong) NSMutableArray<NSURL *> *batchShareURLs;
@@ -244,6 +245,14 @@ static NSString * const YTKACESaveLocationKey =
     @"YTKACE.Preference.Downloads.SaveLocation";
 static NSString * const YTKACEAudioSaveLocationKey =
     @"YTKACE.Preference.Downloads.AudioSaveLocation";
+
+void YTKACERequestPhotosAccess(void (^handler)(PHAuthorizationStatus status)) {
+    // iOS kills the app on an add-only request when Info.plist lacks its usage text; stock YouTube only has the read-write one.
+    const BOOL addOnly = [NSBundle.mainBundle
+        objectForInfoDictionaryKey:@"NSPhotoLibraryAddUsageDescription"] != nil;
+    [PHPhotoLibrary requestAuthorizationForAccessLevel:addOnly
+        ? PHAccessLevelAddOnly : PHAccessLevelReadWrite handler:handler];
+}
 
 void YTKACESaveVideoToPhotosFile(NSURL *url,
                                  void (^completion)(BOOL, NSError *)) {
@@ -296,12 +305,7 @@ void YTKACESaveVideoToPhotosFile(NSURL *url,
             });
         };
 
-        if (@available(iOS 14.0, *)) {
-            [PHPhotoLibrary requestAuthorizationForAccessLevel:PHAccessLevelAddOnly
-                                                       handler:afterAuthorization];
-        } else {
-            [PHPhotoLibrary requestAuthorization:afterAuthorization];
-        }
+        YTKACERequestPhotosAccess(afterAuthorization);
     });
 }
 
@@ -359,6 +363,7 @@ void YTKACESaveVideoToPhotosFile(NSURL *url,
             }
             [job.sabrTask cancel];
             [job.directTask cancel];
+            [weakSelf.photoExports[identifier] cancelExport];
             YTKACEFFmpegCancelConversion(identifier);
         };
     }
@@ -760,7 +765,7 @@ void YTKACESaveVideoToPhotosFile(NSURL *url,
         self.playerResponse = currentResponse;
     }
     if (self.playerResponse == nil) {
-        [self showAlertWithTitle:@"YTKACE" message:YTKACELocalized(@"No active video was found.")];
+        [self showAlertWithTitle:YTKACEDisplayName message:YTKACELocalized(@"No active video was found.")];
         return;
     }
     // With the HLS swap the player's response has no formats; fetch the
@@ -1020,17 +1025,19 @@ void YTKACESaveVideoToPhotosFile(NSURL *url,
                     message:error.localizedDescription ?: YTKACELocalized(@"The image could not be loaded.")];
                 return;
             }
-            [PHPhotoLibrary.sharedPhotoLibrary performChanges:^{
-                [PHAssetChangeRequest creationRequestForAssetFromImage:image];
-            } completionHandler:^(BOOL success, NSError *saveError) {
-                if (success) {
-                    [weakSelf showCompactNotice:YTKACELocalized(@"Image saved")];
-                } else {
-                    [weakSelf showAlertWithTitle:YTKACELocalized(@"Save Image")
-                        message:saveError.localizedDescription ?:
-                            YTKACELocalized(@"The image could not be saved.")];
-                }
-            }];
+            YTKACERequestPhotosAccess(^(__unused PHAuthorizationStatus status) {
+                [PHPhotoLibrary.sharedPhotoLibrary performChanges:^{
+                    [PHAssetChangeRequest creationRequestForAssetFromImage:image];
+                } completionHandler:^(BOOL success, NSError *saveError) {
+                    if (success) {
+                        [weakSelf showCompactNotice:YTKACELocalized(@"Image saved")];
+                    } else {
+                        [weakSelf showAlertWithTitle:YTKACELocalized(@"Save Image")
+                            message:saveError.localizedDescription ?:
+                                YTKACELocalized(@"The image could not be saved.")];
+                    }
+                }];
+            });
         }];
     [task resume];
 }
@@ -1103,7 +1110,7 @@ void YTKACESaveVideoToPhotosFile(NSURL *url,
 - (void)presentShortsDownloadMenuFromView:(UIView *)sourceView
                                   response:(id)response {
     if (!YTKACEDownloadsEnabled() || response == nil) {
-        [self showAlertWithTitle:@"YTKACE" message:YTKACELocalized(@"No active Short was found.")];
+        [self showAlertWithTitle:YTKACEDisplayName message:YTKACELocalized(@"No active Short was found.")];
         return;
     }
     self.playerResponse = response;
@@ -1323,6 +1330,22 @@ static YTKACEStreamOption *YTKACEPreferredAudio(NSArray<YTKACEStreamOption *> *o
     return options.count == 1 ? options.firstObject : nil;
 }
 
+// Photos takes H.264 and AAC as they are, so other codecs of the same quality only cost a conversion.
+static void YTKACEKeepPhotosCodec(NSMutableArray<YTKACEStreamOption *> *options, NSString *codec,
+                                  NSString *(^keyForOption)(YTKACEStreamOption *option)) {
+    NSMutableSet<NSString *> *covered = [NSMutableSet set];
+    for (YTKACEStreamOption *option in options) {
+        if ([[YTKACEDirectDownloader codecNameForOption:option] isEqualToString:codec]) {
+            [covered addObject:keyForOption(option)];
+        }
+    }
+    [options filterUsingPredicate:[NSPredicate predicateWithBlock:
+        ^BOOL(YTKACEStreamOption *option, __unused NSDictionary *bindings) {
+            return ![covered containsObject:keyForOption(option)] ||
+                [[YTKACEDirectDownloader codecNameForOption:option] isEqualToString:codec];
+        }]];
+}
+
 - (void)presentDirectVideoMenuForCategory:(NSString *)category {
     NSArray<NSString *> *codecOrder = @[@"H.264", @"VP9", @"AV1"];
     NSMutableArray<YTKACEStreamOption *> *videos = [NSMutableArray array];
@@ -1334,6 +1357,12 @@ static YTKACEStreamOption *YTKACEPreferredAudio(NSArray<YTKACEStreamOption *> *o
         if ([codec isEqualToString:@"VP9"] && !vp9) continue;
         if ([codec isEqualToString:@"AV1"] && !av1) continue;
         [videos addObject:option];
+    }
+    if (self.pendingSavesToPhotos) {
+        YTKACEKeepPhotosCodec(videos, @"H.264", ^NSString *(YTKACEStreamOption *option) {
+            return option.qualityLabel.length != 0 ? option.qualityLabel
+                : [NSString stringWithFormat:@"%ldp", (long)option.height];
+        });
     }
     [videos sortUsingComparator:^NSComparisonResult(YTKACEStreamOption *left,
                                                     YTKACEStreamOption *right) {
@@ -1379,6 +1408,12 @@ static YTKACEStreamOption *YTKACEPreferredAudio(NSArray<YTKACEStreamOption *> *o
     NSMutableArray<YTKACEStreamOption *> *audios = [NSMutableArray array];
     for (YTKACEStreamOption *option in self.directOptions) {
         if (option.audioOnly) [audios addObject:option];
+    }
+    if (self.pendingSavesToPhotos) {
+        YTKACEKeepPhotosCodec(audios, @"AAC", ^NSString *(YTKACEStreamOption *option) {
+            return [NSString stringWithFormat:@"%@|%d", option.languageLabel,
+                [self isStableVolumeOption:option]];
+        });
     }
     [audios sortUsingComparator:^NSComparisonResult(YTKACEStreamOption *left,
                                                     YTKACEStreamOption *right) {
@@ -2279,7 +2314,96 @@ static YTKACEStreamOption *YTKACEPreferredAudio(NSArray<YTKACEStreamOption *> *o
         }];
         return;
     }
-    handler(destination);
+    // Photos rejects VP9 and AV1 (error 3302); everything else is only remuxed.
+    AVURLAsset *asset = [AVURLAsset URLAssetWithURL:destination options:nil];
+    AVAssetTrack *video = [asset tracksWithMediaType:AVMediaTypeVideo].firstObject;
+    BOOL convert = NO;
+    for (id description in video.formatDescriptions) {
+        const FourCharCode codec = CMFormatDescriptionGetMediaSubType(
+            (CMFormatDescriptionRef)description);
+        if (codec == 'vp09' || codec == 'av01') convert = YES;
+    }
+    int64_t limit = 0;
+    const double seconds = CMTimeGetSeconds(video.timeRange.duration);
+    if (convert && isfinite(seconds) && seconds > 0.0) {
+        // 0.08 bits per pixel: about 1 Mbps at 480p30, 5 at 1080p30, 40 at 4K60. Plus 256 kbps audio.
+        const double fps = video.nominalFrameRate > 0 ? video.nominalFrameRate : 30.0;
+        const double bitrate = MAX(300000.0,
+            fabs(video.naturalSize.width * video.naturalSize.height) * fps * 0.08);
+        limit = (int64_t)(seconds * (bitrate + 256000.0) / 8.0);
+    }
+    [self exportForPhotosJob:job asset:asset convert:convert limit:limit
+                      output:converted then:^(BOOL done, BOOL cancelled) {
+        if (cancelled) {
+            [YTKACEDownloadProgressView.sharedView finishJob:job.identifier
+                success:NO message:YTKACELocalized(@"Cancelled")];
+            [self writeMetadataForJob:job destination:destination];
+            [NSNotificationCenter.defaultCenter
+                postNotificationName:@"YTKACEDownloadLibraryChanged" object:nil];
+            return;
+        }
+        handler(done ? converted : destination);
+    }];
+}
+
+- (void)exportForPhotosJob:(YTKACEDownloadJob *)job
+                     asset:(AVURLAsset *)asset
+                   convert:(BOOL)convert
+                     limit:(int64_t)limit
+                    output:(NSURL *)output
+                      then:(void (^)(BOOL done, BOOL cancelled))handler {
+    AVAssetExportSession *exporter = [[AVAssetExportSession alloc] initWithAsset:asset
+        presetName:convert ? AVAssetExportPresetHEVCHighestQuality
+                           : AVAssetExportPresetPassthrough];
+    if (![exporter.supportedFileTypes containsObject:AVFileTypeMPEG4]) {
+        handler(NO, NO);
+        return;
+    }
+    [NSFileManager.defaultManager removeItemAtURL:output error:nil];
+    exporter.outputURL = output;
+    exporter.outputFileType = AVFileTypeMPEG4;
+    if (limit > 0) exporter.fileLengthLimit = limit;
+    if (self.photoExports == nil) self.photoExports = [NSMutableDictionary dictionary];
+    self.photoExports[job.identifier] = exporter;
+    void (^report)(void) = ^{
+        [YTKACEDownloadProgressView.sharedView updateJob:job.identifier
+            stage:YTKACELocalized(convert ? @"Converting" : @"Finalizing")
+            progress:exporter.progress downloadedBytes:0 totalBytes:0];
+    };
+    report();
+    NSTimer *timer = [NSTimer timerWithTimeInterval:0.5 repeats:YES
+        block:^(__unused NSTimer *tick) { report(); }];
+    [NSRunLoop.mainRunLoop addTimer:timer forMode:NSRunLoopCommonModes];
+    [exporter exportAsynchronouslyWithCompletionHandler:^{
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [timer invalidate];
+            [self.photoExports removeObjectForKey:job.identifier];
+            const BOOL cancelled = exporter.status == AVAssetExportSessionStatusCancelled;
+            BOOL done = exporter.status == AVAssetExportSessionStatusCompleted;
+            double (^videoSeconds)(AVAsset *) = ^double(AVAsset *item) {
+                AVAssetTrack *track = [item tracksWithMediaType:AVMediaTypeVideo].firstObject;
+                return track == nil ? 0.0 : CMTimeGetSeconds(track.timeRange.duration);
+            };
+            const double before = videoSeconds(asset);
+            const double after = done
+                ? videoSeconds([AVURLAsset URLAssetWithURL:output options:nil]) : 0.0;
+            // Apple does not say whether a size limit can cut the video short, so check.
+            if (done && limit > 0 && !(after >= before - 1.0)) done = NO;
+            YTKACEDownloadLog(job.identifier,
+                @"photos export convert=%d done=%d limit=%lld source=%llu output=%llu "
+                @"seconds=%.1f/%.1f error=%@", convert, done, limit,
+                [NSFileManager.defaultManager attributesOfItemAtPath:asset.URL.path error:nil].fileSize,
+                [NSFileManager.defaultManager attributesOfItemAtPath:output.path error:nil].fileSize,
+                after, before, exporter.error.localizedDescription ?: @"none");
+            if (!done) [NSFileManager.defaultManager removeItemAtURL:output error:nil];
+            if (!done && !cancelled && limit > 0) {
+                [self exportForPhotosJob:job asset:asset convert:convert limit:0
+                                  output:output then:handler];
+                return;
+            }
+            handler(done, cancelled);
+        });
+    }];
 }
 
 - (void)deliverToPhotosJob:(YTKACEDownloadJob *)job

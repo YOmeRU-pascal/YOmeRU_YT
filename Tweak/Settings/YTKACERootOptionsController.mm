@@ -206,9 +206,35 @@ NSString *YTKACEDeviceInformationText(void) {
     NSDictionary *info = NSBundle.mainBundle.infoDictionary;
     NSString *youtubeVersion = info[@"CFBundleShortVersionString"] ?: @"Unknown";
     NSString *bundleID = NSBundle.mainBundle.bundleIdentifier ?: @"com.google.ios.youtube";
-    return [NSString stringWithFormat:@"YTKACE %@  •  YouTube %@\n%@\n%@  •  iOS %@",
+    return [NSString stringWithFormat:YTKACELocalized(@"YTKACE %@  •  YouTube %@\n%@\n%@  •  iOS %@"),
         YTKACEVersion, youtubeVersion, bundleID, model,
         UIDevice.currentDevice.systemVersion];
+}
+
+// Same handwritten gradient title as YOmeRU INSTA.
+static UIImage *YTKACETitleImage(void) {
+    UIFont *font = [UIFont fontWithName:@"BradleyHandITCTT-Bold" size:27]
+        ?: [UIFont fontWithName:@"Noteworthy-Bold" size:24]
+        ?: [UIFont italicSystemFontOfSize:24];
+    NSDictionary *attributes = @{NSFontAttributeName: font, NSObliquenessAttributeName: @0.15};
+    CGSize textSize = [YTKACEDisplayName sizeWithAttributes:attributes];
+    // Slanted letters go past the measured size.
+    CGSize size = CGSizeMake(ceil(textSize.width) + 16, ceil(textSize.height) + 4);
+    return [[[[UIGraphicsImageRenderer alloc] initWithSize:size]
+        imageWithActions:^(UIGraphicsImageRendererContext *context) {
+        [YTKACEDisplayName drawAtPoint:CGPointMake(6, 2) withAttributes:attributes];
+        CGContextSetBlendMode(context.CGContext, kCGBlendModeSourceIn);
+        NSArray *colors = @[
+            (id)[UIColor colorWithRed:0x8B/255.0 green:0x5C/255.0 blue:0xF6/255.0 alpha:1].CGColor,
+            (id)[UIColor colorWithRed:0xEC/255.0 green:0x48/255.0 blue:0x99/255.0 alpha:1].CGColor,
+            (id)[UIColor colorWithRed:0xF5/255.0 green:0x9E/255.0 blue:0x0B/255.0 alpha:1].CGColor
+        ];
+        CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+        CGGradientRef gradient = CGGradientCreateWithColors(space, (__bridge CFArrayRef)colors, NULL);
+        CGContextDrawLinearGradient(context.CGContext, gradient, CGPointZero, CGPointMake(size.width, 0), 0);
+        CGGradientRelease(gradient);
+        CGColorSpaceRelease(space);
+    }] imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
 }
 
 UIViewController *YTKACEMakeDownloadLogController(void) {
@@ -223,7 +249,7 @@ UIViewController *YTKACEMakeDownloadLogController(void) {
 @property(nonatomic, assign) BOOL headerTopLocked;
 @property(nonatomic, strong) UIButton *closeButton;
 @property(nonatomic, strong) UIButton *applyButton;
-@property(nonatomic, strong) UILabel *titleLabel;
+@property(nonatomic, strong) UIImageView *titleView;
 @property(nonatomic, strong) UILabel *versionLabel;
 @property(nonatomic, assign) BOOL listUsesBarColumn;
 @property(nonatomic, strong) UIView *settingsHeader;
@@ -324,7 +350,7 @@ UIViewController *YTKACEMakeDownloadLogController(void) {
     self.closeButton.frame = CGRectMake(left + inset, inset, 40.0, 40.0);
     self.applyButton.frame = CGRectMake(width - right - inset - 40.0, inset, 40.0, 40.0);
     const CGFloat textWidth = MAX(0.0, width - left - right - 112.0);
-    self.titleLabel.frame = CGRectMake(left + 56.0, 55.0, textWidth, 34.0);
+    self.titleView.frame = CGRectMake(left + 56.0, 49.0, textWidth, 40.0);
     self.versionLabel.frame = CGRectMake(left + 56.0, 89.0, textWidth, 20.0);
     self.searchPill.frame = CGRectMake(left + 20.0, 120.0,
                                        MAX(0.0, width - left - right - 40.0), 38.0);
@@ -386,14 +412,15 @@ UIViewController *YTKACEMakeDownloadLogController(void) {
     [header addSubview:apply];
     self.applyButton = apply;
 
-    UILabel *title = [[UILabel alloc] initWithFrame:CGRectMake(56.0, 55.0, width - 112.0, 34.0)];
+    UIImageView *title = [[UIImageView alloc] initWithImage:YTKACETitleImage()];
+    title.frame = CGRectMake(56.0, 49.0, width - 112.0, 40.0);
     title.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    title.text = @"YTKACE";
-    title.font = [UIFont systemFontOfSize:28.0 weight:UIFontWeightBold];
-    title.textAlignment = NSTextAlignmentCenter;
-    title.textColor = UIColor.labelColor;
+    title.contentMode = UIViewContentModeScaleAspectFit;
+    title.isAccessibilityElement = YES;
+    title.accessibilityLabel = YTKACEDisplayName;
+    title.accessibilityTraits = UIAccessibilityTraitHeader;
     [header addSubview:title];
-    self.titleLabel = title;
+    self.titleView = title;
 
     UILabel *version = [[UILabel alloc] initWithFrame:CGRectMake(56.0, 89.0, width - 112.0, 20.0)];
     version.autoresizingMask = UIViewAutoresizingFlexibleWidth;
@@ -516,7 +543,7 @@ UIViewController *YTKACEMakeDownloadLogController(void) {
     }
     NSArray *menu = YTKACESettingsMenu();
     if (section < (NSInteger)menu.count) return (NSInteger)[menu[(NSUInteger)section][@"rows"] count];
-    return 2;
+    return (NSInteger)YTKACEAboutRows().count + 1;
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
@@ -550,7 +577,8 @@ UIViewController *YTKACEMakeDownloadLogController(void) {
 - (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
     (void)tableView;
     if (self.searchResults != nil) return 62.0;
-    if (indexPath.section == (NSInteger)YTKACESettingsMenu().count && indexPath.row == 1) {
+    if (indexPath.section == (NSInteger)YTKACESettingsMenu().count &&
+        indexPath.row == (NSInteger)YTKACEAboutRows().count) {
         return 92.0;
     }
     return 62.0;
@@ -641,7 +669,8 @@ UIViewController *YTKACEMakeDownloadLogController(void) {
         return cell;
     }
 
-    if (indexPath.row == 1) {
+    NSArray *about = YTKACEAboutRows();
+    if (indexPath.row == (NSInteger)about.count) {
         UITableViewCell *cell = [self baseCellForTableView:tableView style:UITableViewCellStyleDefault];
         cell.textLabel.text = [self deviceInformationText];
         cell.textLabel.textColor = UIColor.secondaryLabelColor;
@@ -651,10 +680,11 @@ UIViewController *YTKACEMakeDownloadLogController(void) {
         return cell;
     }
 
-    UITableViewCell *cell = [self baseCellForTableView:tableView style:UITableViewCellStyleValue1];
-    cell.textLabel.text = YTKACELocalized(@"itzzace");
-    cell.detailTextLabel.text = @"YTKACE";
-    cell.imageView.image = YTKACEAssetImage(@"YTKIco", @"person.crop.circle");
+    UITableViewCell *cell = [self baseCellForTableView:tableView style:UITableViewCellStyleSubtitle];
+    NSDictionary *row = about[(NSUInteger)indexPath.row];
+    cell.textLabel.text = row[@"title"];
+    cell.detailTextLabel.text = row[@"detail"];
+    [self configureImageForCell:cell asset:@"" symbol:row[@"symbol"]];
     cell.selectionStyle = UITableViewCellSelectionStyleDefault;
     return cell;
 }
@@ -669,10 +699,12 @@ UIViewController *YTKACEMakeDownloadLogController(void) {
     }
     NSArray *menu = YTKACESettingsMenu();
     if (indexPath.section >= (NSInteger)menu.count) {
-        if (indexPath.row != 0) return;
-        NSURL *URL = [NSURL URLWithString:@"https://github.com/itzzace/ytkace"];
-        [UIApplication.sharedApplication openURL:URL options:@{}
-                               completionHandler:nil];
+        NSArray *about = YTKACEAboutRows();
+        if (indexPath.row >= (NSInteger)about.count) return;
+        UIViewController *page = YTKACEOpenAboutRow(about[(NSUInteger)indexPath.row]);
+        if (page == nil) return;
+        [self.navigationController setNavigationBarHidden:NO animated:NO];
+        [self.navigationController pushViewController:page animated:YES];
         return;
     }
     NSDictionary *row = menu[(NSUInteger)indexPath.section][@"rows"][(NSUInteger)indexPath.row];

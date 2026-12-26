@@ -11,6 +11,8 @@ BOOL YTKACEOpenShortsSpeedSheet(UIView *_Nullable source);
 void YTKACERouteSpeedMenuItem(id _Nullable renderers, id _Nullable actions, UIView *_Nullable view, id _Nullable responder);
 
 FOUNDATION_EXPORT NSString * const YTKACEVersion;
+// The name users see. Internal YTKACE names (keys, folders, identifiers) stay, so settings survive.
+#define YTKACEDisplayName @"YOmeRU YT"
 
 void YTKACEInstallAdsHooks(void);
 NSArray *YTKACEFilterAdSections(NSArray *sections);

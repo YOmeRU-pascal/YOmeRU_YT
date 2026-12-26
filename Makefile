@@ -156,4 +156,5 @@ after-all::
 after-stage::
 	@mkdir -p "$(THEOS_STAGING_DIR)/Library/MobileSubstrate/DynamicLibraries" "$(THEOS_STAGING_DIR)/Library/Application Support"
 	@cp -R "$(THEOS_PROJECT_DIR)/Resources/YTKACE.bundle" "$(THEOS_STAGING_DIR)/Library/Application Support/YTKACE.bundle"
+	@cp "$(THEOS_PROJECT_DIR)/LICENSE" "$(THEOS_PROJECT_DIR)/THIRD_PARTY_NOTICES.md" "$(THEOS_STAGING_DIR)/Library/Application Support/YTKACE.bundle/"
 	@cp "$(THEOS_PROJECT_DIR)/YTKACE.plist" "$(THEOS_STAGING_DIR)/Library/MobileSubstrate/DynamicLibraries/YTKACE.plist"

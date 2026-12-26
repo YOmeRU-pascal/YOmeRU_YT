@@ -812,7 +812,7 @@ static void YTKACEStoreCompleted(NSURL *URL, NSTimeInterval duration,
     if (self.currentURL == nil) return;
     NSMutableDictionary *info = [NSMutableDictionary dictionary];
     info[MPMediaItemPropertyTitle] =
-        self.currentURL.lastPathComponent.stringByDeletingPathExtension ?: @"YTKACE";
+        self.currentURL.lastPathComponent.stringByDeletingPathExtension ?: YTKACEDisplayName;
     NSTimeInterval duration = CMTimeGetSeconds(self.player.currentItem.duration);
     NSTimeInterval elapsed = CMTimeGetSeconds(self.player.currentTime);
     if (!(isfinite(duration) && duration > 0.0) &&

@@ -1674,7 +1674,7 @@ void YTKACEStartupDestinations(NSArray<NSString *> * _Nullable * _Nullable outTi
         @[@"subscriptions", YTKACELocalized(@"Subscriptions"), @"YTKACE.Preference.Tabs.Hidden.Subscriptions"],
         @[@"shorts", YTKACELocalized(@"Shorts"), @"YTKACE.Preference.Tabs.Hidden.Shorts"],
         @[@"library", YTKACELocalized(@"You"), @"YTKACE.Preference.Tabs.Hidden.Library"],
-        @[@"ytkace", @"YTKACE", @"YTKACE.Preference.Tabs.Hidden.YTKACETab"],
+        @[@"ytkace", YTKACEDisplayName, @"YTKACE.Preference.Tabs.Hidden.YTKACETab"],
         @[@"create", YTKACELocalized(@"Create"), @"YTKACE.Preference.Tabs.Hidden.Create"],
         @[@"music", YTKACELocalized(@"Music"), @"YTKACE.Preference.Tabs.Hidden.Music"],
         @[@"live", YTKACELocalized(@"Live"), @"YTKACE.Preference.Tabs.Hidden.Live"],
@@ -2721,7 +2721,7 @@ static NSDictionary *YTKACEDownloadsDefinition(void) {
             YTKACEPicker(@"Save Videos To",
                          @"YTKACE.Preference.Downloads.SaveLocation",
                          @[@"YTKACE Library", @"Photos", @"Ask", @"Share Sheet"],
-                         @[@0, @1, @2, @3], 0, @"", @""),
+                         @[@0, @1, @2, @3], 1, @"", @""),
             YTKACEPicker(@"Save Audio To",
                          @"YTKACE.Preference.Downloads.AudioSaveLocation",
                          @[@"YTKACE Library", @"Photos", @"Ask", @"Share Sheet"],
@@ -2729,7 +2729,7 @@ static NSDictionary *YTKACEDownloadsDefinition(void) {
             YTKACEPickerDetail(@"Video Quality",
                 @"Skip the quality list and use the best at or below this.",
                 @"YTKACE.Preference.Downloads.DefaultQuality",
-                @[@"Ask", @"Best", @"2160p", @"1440p", @"1080p", @"720p", @"480p", @"360p"],
+                @[@"Ask", @"Best", @"2160p (4K)", @"1440p (2K)", @"1080p", @"720p", @"480p", @"360p"],
                 @[@0, @(-1), @2160, @1440, @1080, @720, @480, @360], 0),
             YTKACEPickerDetail(@"Audio Language",
                 @"Skip the language list and use the video's default audio.",
@@ -2996,22 +2996,61 @@ NSArray<NSDictionary *> *YTKACEAllPageDefinitions(void) {
     return pages;
 }
 
-UIViewController *YTKACEMakeCreditsController(void) {
-    UILabel *label = [UILabel new];
-    label.text = YTKACELocalized(@"YTKACE\nClean-room implementation\nMIT licensed code\nBuilt by Epic");
-    label.numberOfLines = 0;
-    label.textAlignment = NSTextAlignmentCenter;
-    label.textColor = UIColor.secondaryLabelColor;
+static NSString *YTKACECreditsText(void) {
+    // Names, licences and links stay as their authors wrote them; only the headings are localized.
+    return [NSString stringWithFormat:
+        @"YOmeRU YT %@\n%@: YOmeRU\nhttps://github.com/YOmeRU-pascal/YOmeRU_YT\n\n"
+        @"%@\nYTKACE — itzzace\nMIT License, Copyright (c) 2026 YTKACE contributors\n"
+        @"https://github.com/itzzace/ytkace\n\n%@\n"
+        @"• FFmpeg 8.1.2 — LGPL — https://ffmpeg.org\n"
+        @"• SponsorBlock, DeArrow — CC BY-NC-SA 4.0 — https://sponsor.ajay.app\n"
+        @"• Return YouTube Dislike — https://www.returnyoutubedislike.com\n"
+        @"• AiSList — CC BY-NC 4.0 — https://aisloplist.com\n"
+        @"• YTPlaybackFix — Mark02 — MIT — https://github.com/Mark02-2012/YTPlaybackFix\n"
+        @"• yt-dlp EJS — Unlicense — https://github.com/yt-dlp/ejs\n"
+        @"• meriyah — ISC, astring — MIT\n"
+        @"• googlevideo — LuanRT — https://github.com/LuanRT/googlevideo\n"
+        @"• Morphe — https://github.com/MorpheApp/morphe-patches\n"
+        @"• YTLiquidGlass — UltraGeek0102 — https://github.com/UltraGeek0102/YTLiquidGlassEXTRA\n"
+        @"• LiquidLens — Livsy90 — https://github.com/Livsy90/LiquidLens\n"
+        @"• VolumeBoostYT — vasirakcalgux — https://github.com/irum0320/VolumeBoostYT",
+        YTKACEVersion, YTKACELocalized(@"Turkish & Adaptation"),
+        YTKACELocalized(@"Original developer"), YTKACELocalized(@"Third-party components")];
+}
+
+static UIViewController *YTKACEMakeCreditsController(void) {
+    UITextView *text = [UITextView new];
+    text.text = YTKACECreditsText();
+    text.editable = NO;
+    text.dataDetectorTypes = UIDataDetectorTypeLink;
+    text.font = [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
+    text.textColor = UIColor.labelColor;
+    text.backgroundColor = YTKACESettingsBackground();
+    text.alwaysBounceVertical = YES;
+    text.textContainerInset = UIEdgeInsetsMake(20.0, 16.0, 20.0, 16.0);
     UIViewController *controller = [UIViewController new];
     controller.title = YTKACELocalized(@"Credits");
-    controller.view.backgroundColor = YTKACESettingsBackground();
-    label.translatesAutoresizingMaskIntoConstraints = NO;
-    [controller.view addSubview:label];
-    [NSLayoutConstraint activateConstraints:@[
-        [label.centerXAnchor constraintEqualToAnchor:controller.view.centerXAnchor],
-        [label.centerYAnchor constraintEqualToAnchor:controller.view.centerYAnchor],
-        [label.leadingAnchor constraintGreaterThanOrEqualToAnchor:controller.view.leadingAnchor constant:24.0],
-        [label.trailingAnchor constraintLessThanOrEqualToAnchor:controller.view.trailingAnchor constant:-24.0]
-    ]];
+    controller.view = text;
     return controller;
+}
+
+NSArray<NSDictionary<NSString *, NSString *> *> *YTKACEAboutRows(void) {
+    return @[
+        @{@"title": @"itzzace", @"symbol": @"person.crop.circle",
+          @"detail": [NSString stringWithFormat:@"%@ • YTKACE (MIT)", YTKACELocalized(@"Original developer")],
+          @"url": @"https://github.com/itzzace/ytkace"},
+        @{@"title": @"YOmeRU", @"symbol": @"globe", @"detail": YTKACELocalized(@"Turkish & Adaptation"),
+          @"url": @"https://github.com/YOmeRU-pascal/YOmeRU_YT"},
+        @{@"title": YTKACELocalized(@"Buy Me a Coffee"), @"symbol": @"cup.and.saucer",
+          @"detail": YTKACELocalized(@"Support the project"), @"url": @"https://buymeacoffee.com/yomeru"},
+        @{@"title": YTKACELocalized(@"Credits"), @"symbol": @"doc.text",
+          @"detail": YTKACELocalized(@"Third-party components")}
+    ];
+}
+
+UIViewController *YTKACEOpenAboutRow(NSDictionary<NSString *, NSString *> *row) {
+    if (row[@"url"] == nil) return YTKACEMakeCreditsController();
+    [UIApplication.sharedApplication openURL:[NSURL URLWithString:row[@"url"]]
+                                     options:@{} completionHandler:nil];
+    return nil;
 }

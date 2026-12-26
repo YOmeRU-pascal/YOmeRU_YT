@@ -662,7 +662,7 @@ static void YTKACELoadQueueInfo(NSURL *URL, void (^completion)(NSDictionary *inf
 
 - (void)refresh {
     NSURL *URL = self.session.currentURL;
-    self.titleLabel.text = URL.lastPathComponent.stringByDeletingPathExtension ?: @"Audio";
+    self.titleLabel.text = URL.lastPathComponent.stringByDeletingPathExtension ?: YTKACELocalized(@"Audio");
     self.channelLabel.text = URL == nil ? nil : YTKACEStoredChannelName(URL);
     if (![URL isEqual:self.artworkURL]) {
         self.artworkURL = URL;
@@ -701,7 +701,7 @@ static void YTKACELoadQueueInfo(NSURL *URL, void (^completion)(NSDictionary *inf
     } else {
         self.sleepDetail.text = YTKACELocalized(@"· Off");
     }
-    self.autoplayDetail.text = self.session.autoplayEnabled ? @"· On" : @"· Off";
+    self.autoplayDetail.text = self.session.autoplayEnabled ? YTKACELocalized(@"· On") : YTKACELocalized(@"· Off");
     [self.queueTable reloadData];
     [self refreshTime];
 }

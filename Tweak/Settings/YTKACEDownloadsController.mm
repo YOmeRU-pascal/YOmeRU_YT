@@ -701,7 +701,7 @@ static void YTKACEStoreMode(NSString *field, NSInteger segment, NSInteger mode) 
     self.controlBar.translatesAutoresizingMaskIntoConstraints = NO;
 
     self.libraryTitleLabel = [UILabel new];
-    self.libraryTitleLabel.text = @"YTKACE";
+    self.libraryTitleLabel.text = YTKACEDisplayName;
     self.libraryTitleLabel.font = [UIFont systemFontOfSize:22.0
                                                     weight:UIFontWeightBold];
     self.libraryTitleLabel.translatesAutoresizingMaskIntoConstraints = NO;
@@ -1950,7 +1950,11 @@ didSelectItemAtIndexPath:(NSIndexPath *)indexPath {
     UIImage *image = [metadata[@"image"] isKindOfClass:UIImage.class]
         ? metadata[@"image"] : nil;
     if (image != nil) {
-        UIImageWriteToSavedPhotosAlbum(image, nil, nil, NULL);
+        YTKACERequestPhotosAccess(^(PHAuthorizationStatus status) {
+            if (status != PHAuthorizationStatusAuthorized &&
+                status != PHAuthorizationStatusLimited) return;
+            UIImageWriteToSavedPhotosAlbum(image, nil, nil, NULL);
+        });
     }
 }
 

@@ -228,21 +228,9 @@ static CAGradientLayer *YTKACEGlowLayer(UIColor *color) {
     return link;
 }
 
-- (void)openURL:(NSString *)primary fallback:(NSString *)fallback {
-    UIApplication *app = UIApplication.sharedApplication;
-    [app openURL:[NSURL URLWithString:primary] options:@{} completionHandler:^(BOOL opened) {
-        if (!opened && fallback != nil) {
-            [app openURL:[NSURL URLWithString:fallback] options:@{} completionHandler:nil];
-        }
-    }];
-}
-
 - (void)openGitHub {
-    [self openURL:@"https://github.com/itzzace/ytkace" fallback:nil];
-}
-
-- (void)openTelegram {
-    [self openURL:@"tg://resolve?domain=ytkace" fallback:@"https://t.me/ytkace"];
+    [UIApplication.sharedApplication openURL:[NSURL URLWithString:@"https://github.com/YOmeRU-pascal/YOmeRU_YT"]
+                                     options:@{} completionHandler:nil];
 }
 
 - (void)viewDidLoad {
@@ -253,7 +241,7 @@ static CAGradientLayer *YTKACEGlowLayer(UIColor *color) {
     UIColor *red = YTKACEAccentColor();
 
     UILabel *title = [UILabel new];
-    title.text = @"YTKACE";
+    title.text = YTKACEDisplayName;
     title.font = [UIFont systemFontOfSize:44 weight:UIFontWeightHeavy];
     title.textColor = UIColor.whiteColor;
     title.textAlignment = NSTextAlignmentCenter;
@@ -323,7 +311,6 @@ static CAGradientLayer *YTKACEGlowLayer(UIColor *color) {
 
     UIStackView *links = [[UIStackView alloc] initWithArrangedSubviews:@[
         [self linkWithImage:@"welcome_github" title:@"GitHub" action:@selector(openGitHub)],
-        [self linkWithImage:@"welcome_telegram" title:@"Telegram" action:@selector(openTelegram)],
     ]];
     links.spacing = 28;
 

@@ -1,4 +1,5 @@
 #import "OverlayButtonHost.h"
+#import "../Runtime/Localization.h"
 #import "OverlayButtonLayout.h"
 #import "../Features/Downloads/DownloadLog.h"
 #import "../YTKACE.h"
@@ -1446,7 +1447,7 @@ UIButton *YTKACEOverlayButton(UIStackView *stack,
 
     UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
     button.accessibilityIdentifier = identifier;
-    button.accessibilityLabel = identifier;
+    button.accessibilityLabel = YTKACELocalized(identifier);
     button.tintColor = UIColor.whiteColor;
     if (@available(iOS 13.0, *)) {
         UIImageSymbolConfiguration *configuration =

@@ -1,5 +1,6 @@
 #import "../YTKACE.h"
 #import "../Runtime/Hooking.h"
+#import "../Runtime/Localization.h"
 #import "../Features/Interface/NavigationVisibility.h"
 #import "../UI/Assets.h"
 #import "YTKACERootOptionsController.h"
@@ -135,7 +136,8 @@ static void YTKACERightButtonsLayoutSubviews(UIView *receiver, SEL selector) {
     [button setImage:[YTKACEGearImage()
         imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate]
              forState:UIControlStateNormal];
-    button.accessibilityLabel = @"YTKACE Settings";
+    button.accessibilityLabel = YTKACELocalized(@"YTKACE Settings");
+    button.accessibilityIdentifier = @"YTKACE Settings";
     [button addTarget:YTKACESettingsPresenter.sharedPresenter
                action:@selector(openSettings)
      forControlEvents:UIControlEventTouchUpInside];

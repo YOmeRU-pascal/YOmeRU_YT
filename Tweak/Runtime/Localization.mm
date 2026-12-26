@@ -1,6 +1,7 @@
 #import "Localization.h"
 #import "Preferences.h"
 #import "../UI/Assets.h"
+#import "../YTKACE.h"
 
 #import <UIKit/UIKit.h>
 
@@ -41,7 +42,7 @@ NSString *YTKACELanguageDisplayName(NSString *code) {
 
 static NSString *YTKACEPreferredLanguage(void) {
     id stored = YTKACEPreferenceObject(YTKACELanguageKey);
-    NSString *choice = [stored isKindOfClass:NSString.class] ? stored : @"system";
+    NSString *choice = [stored isKindOfClass:NSString.class] ? stored : @"tr";
     if (![choice isEqualToString:@"system"]) return choice;
 
     NSArray<NSString *> *available = YTKACEAvailableLanguages();
@@ -59,7 +60,7 @@ static NSString *YTKACEPreferredLanguage(void) {
         }
         if ([available containsObject:code]) return code;
     }
-    return @"en";
+    return @"tr";
 }
 
 static NSDictionary<NSString *, NSString *> *YTKACEStringsForLanguage(NSString *code) {
@@ -92,7 +93,8 @@ NSString *YTKACELocalized(NSString *key) {
         YTKACEActiveStrings = YTKACEStringsForLanguage(language);
     }
     NSString *value = YTKACEActiveStrings[key];
-    return value.length != 0 ? value : key;
+    return [value.length != 0 ? value : key
+        stringByReplacingOccurrencesOfString:@"YTKACE" withString:YTKACEDisplayName];
 }
 
 // The hl YouTube's own requests carry: the language its UI is shown in, in YouTube's codes.
