@@ -62,6 +62,7 @@ Her seferinde sormaması için aynı sayfadaki **Video Kalitesi** ayarından var
 
 > [!WARNING]
 > Bu özellik deneyseldir ve Müzik arşivine yazar. Yalnızca bir cihazda (iPhone 15 Pro, iOS 27.3, LiveContainer) denendi. Yeniden indiremeyeceğiniz şarkı ve zil seslerini önce yedekleyin.
+> - Jailbreak'li cihazda `.deb` ile Apple Müzik eşleştirmesi büyük olasılıkla çalışmaz: iOS, YouTube'un Info.plist dosyasında eşleştirme servislerinin yazılı olmasını ister ve paket bu dosyayı değiştiremez. Diğer özellikler etkilenmez.
 > - iTunes, Apple Devices veya 3uTools ile müzik eşzamanlamak gönderilen şarkıları silebilir.
 > - Arşivi Eşzamanla açıkken Müzik dışarıdan şarkı kabul etmez. Kapatmak, Apple Music'ten indirilenleri cihazdan siler.
 
@@ -142,6 +143,7 @@ A copy of the song also stays in the in-app library.
 
 > [!WARNING]
 > This feature is experimental and writes to your Music library. It was tried on one device only (iPhone 15 Pro, iOS 27.3, LiveContainer). First back up songs and ringtones you cannot download again.
+> - On a jailbroken device, Apple Music pairing will most likely not work with the `.deb`: iOS requires the pairing services to be listed in YouTube's Info.plist, which the package cannot change. Other features are not affected.
 > - Syncing music with iTunes, Apple Devices or 3uTools can remove the songs you sent.
 > - Music takes no songs from outside while Sync Library is on. Turning it off removes Apple Music downloads from the device.
 

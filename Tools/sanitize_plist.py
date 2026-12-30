@@ -28,6 +28,20 @@ def enable_ipad_icons(root: dict) -> None:
         ipad["CFBundleAlternateIcons"] = alternates
 
 
+def declare_pairing_services(root: dict) -> None:
+    # iOS refuses to announce or find Bonjour services an app does not declare;
+    # Apple Music Setup pairs through these.
+    services = root.get("NSBonjourServices")
+    if not isinstance(services, list):
+        services = []
+    for service in ("_remotepairing-pairable-host._tcp", "_remotepairing._tcp"):
+        if service not in services:
+            services.append(service)
+    root["NSBonjourServices"] = services
+    root.setdefault("NSLocalNetworkUsageDescription",
+                    "Used to cast to your TV and to add audio to Apple Music.")
+
+
 def main() -> int:
     if len(sys.argv) != 2:
         return 2
@@ -36,6 +50,7 @@ def main() -> int:
         root = plistlib.load(handle)
     enable_file_access(root)
     enable_ipad_icons(root)
+    declare_pairing_services(root)
     with path.open("wb") as handle:
         plistlib.dump(root, handle, fmt=plistlib.FMT_BINARY, sort_keys=False)
     return 0

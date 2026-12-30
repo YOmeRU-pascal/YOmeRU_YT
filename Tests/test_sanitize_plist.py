@@ -44,8 +44,10 @@ class SanitizePlistTests(unittest.TestCase):
         self.assertTrue(result["LSSupportsOpeningDocumentsInPlace"])
         self.assertIn("audio", result["UIBackgroundModes"])
 
-    def test_preserves_background_modes(self):
-        value = {"UIBackgroundModes": ["fetch"]}
+    def test_preserves_background_modes_and_declares_pairing(self):
+        value = {"UIBackgroundModes": ["fetch"],
+                 "NSBonjourServices": ["_googlecast._tcp"],
+                 "NSLocalNetworkUsageDescription": "Cast"}
         with tempfile.TemporaryDirectory() as directory:
             path = pathlib.Path(directory) / "Info.plist"
             with path.open("wb") as handle:
@@ -54,6 +56,9 @@ class SanitizePlistTests(unittest.TestCase):
             with path.open("rb") as handle:
                 result = plistlib.load(handle)
         self.assertEqual(result["UIBackgroundModes"], ["fetch", "audio"])
+        self.assertEqual(result["NSBonjourServices"], [
+            "_googlecast._tcp", "_remotepairing-pairable-host._tcp", "_remotepairing._tcp"])
+        self.assertEqual(result["NSLocalNetworkUsageDescription"], "Cast")
 
 
 if __name__ == "__main__":
