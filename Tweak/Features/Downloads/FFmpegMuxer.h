@@ -28,7 +28,9 @@ FOUNDATION_EXPORT void YTKACEFFmpegCancelConversion(NSString *identifier);
                    language:(nullable NSString *)language
                   outputURL:(NSURL *)outputURL
                  completion:(YTKACEFFmpegCompletion)completion;
-+ (void)embedArtworkData:(NSData *)artworkData
++ (void)embedArtworkData:(nullable NSData *)artworkData
+                    title:(nullable NSString *)title
+                   artist:(nullable NSString *)artist
                  mediaURL:(NSURL *)mediaURL
                completion:(YTKACEFFmpegCompletion)completion;
 @end

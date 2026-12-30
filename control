@@ -1,6 +1,6 @@
 Package: com.itzzace.ytkace
 Name: YOmeRU YT
-Version: 1.3.1
+Version: 1.4.0
 Architecture: iphoneos-arm64
 Description: Türkçe YouTube geliştirmesi: reklam engelleme, Galeri'ye video indirme, SponsorBlock, arka planda oynatma ve arayüz ayarları (YTKACE tabanlı)
 Maintainer: itzzace

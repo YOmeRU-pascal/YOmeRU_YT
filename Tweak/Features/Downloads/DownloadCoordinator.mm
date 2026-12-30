@@ -2,6 +2,8 @@
 #import "../../UI/OverlayButtonHost.h"
 #import "../../YTKACE.h"
 #import "DownloadLog.h"
+#import "AppleMusicExport.h"
+#import "DownloadPlaylists.h"
 #import "DownloadSponsor.h"
 #import "DownloadProgressView.h"
 #import "FFmpegMuxer.h"
@@ -45,6 +47,8 @@
 @property(nonatomic, strong, nullable) NSURL *savedURL;
 @property(nonatomic, assign) BOOL savesToPhotos;
 @property(nonatomic, assign) BOOL sharesFile;
+// Where a finished audio file goes: 0 nowhere else, or a YTKACEExport value.
+@property(nonatomic, assign) NSInteger exportMode;
 @property(nonatomic, strong, nullable) NSURL *captionURL;
 @property(nonatomic, copy, nullable) NSString *captionLanguage;
 @end
@@ -195,7 +199,8 @@ void YTKACESetShortsNewFullscreen(UIView *container, BOOL fullscreen) {
 @implementation YTKACEDownloadJob
 @end
 
-@interface YTKACEDownloadCoordinator () <NSURLSessionDownloadDelegate>
+@interface YTKACEDownloadCoordinator ()
+    <NSURLSessionDownloadDelegate, UIDocumentPickerDelegate>
 @property(nonatomic, strong) NSURLSession *session;
 @property(nonatomic, strong) NSMutableDictionary<NSNumber *, YTKACEDownloadJob *> *jobs;
 @property(nonatomic, strong) NSMutableDictionary<NSString *, YTKACEDownloadJob *> *activeJobs;
@@ -205,6 +210,8 @@ void YTKACESetShortsNewFullscreen(UIView *container, BOOL fullscreen) {
 @property(nonatomic, weak) UIView *externalSourceView;
 @property(nonatomic, assign) BOOL pendingSavesToPhotos;
 @property(nonatomic, assign) BOOL pendingSharesFile;
+@property(nonatomic, assign) NSInteger pendingExportMode;
+@property(nonatomic, assign) NSInteger batchExportMode;
 @property(nonatomic, assign) BOOL batchSharing;
 @property(nonatomic, assign) BOOL batchCaptions;
 @property(nonatomic, assign) BOOL batchCaptionDecided;
@@ -225,7 +232,8 @@ void YTKACESetShortsNewFullscreen(UIView *container, BOOL fullscreen) {
                          audio:(YTKACEStreamOption *)audioOption
                      audioOnly:(BOOL)audioOnly
                       category:(NSString *)category;
-- (void)presentShareSheetForURL:(NSURL *)url;
+- (void)presentShareSheetForURL:(NSURL *)url exportMode:(NSInteger)mode;
+- (void)presentFilesExportForURLs:(NSArray<NSURL *> *)urls;
 - (void)launchJob:(YTKACEDownloadJob *)job;
 - (void)retryJobWithIdentifier:(NSString *)identifier;
 - (void)resolveAudioDestinationFromView:(nullable UIView *)sourceView
@@ -241,6 +249,15 @@ void YTKACESetShortsNewFullscreen(UIView *container, BOOL fullscreen) {
                                   job:(nullable YTKACEDownloadJob *)job;
 @end
 
+// Values of the audio save location preference that need a finished file.
+static const NSInteger YTKACEExportFiles = 4;
+static const NSInteger YTKACEExportMusic = 5;
+
+static NSInteger YTKACEExportMode(NSInteger choice) {
+    return choice == YTKACEExportFiles || choice == YTKACEExportMusic ? choice : 0;
+}
+
+static const void *YTKACEExportedURLsKey = &YTKACEExportedURLsKey;
 static NSString * const YTKACESaveLocationKey =
     @"YTKACE.Preference.Downloads.SaveLocation";
 static NSString * const YTKACEAudioSaveLocationKey =
@@ -646,9 +663,11 @@ void YTKACESaveVideoToPhotosFile(NSURL *url,
     if (mode != 2) {
         self.pendingSavesToPhotos = mode == 1;
         self.pendingSharesFile = mode == 3;
+        self.pendingExportMode = 0;
         if (continuation != NULL) continuation();
         return;
     }
+    self.pendingExportMode = 0;
     __weak YTKACEDownloadCoordinator *weakSelf = self;
     NSArray *actions = @[
         [self sheetAction:YTKACELocalized(@"YTKACE Library") icon:@"arrow.down.circle"
@@ -679,32 +698,28 @@ void YTKACESaveVideoToPhotosFile(NSURL *url,
     const NSInteger mode = [NSUserDefaults.standardUserDefaults
         integerForKey:YTKACEAudioSaveLocationKey];
     YTKACEDownloadLog(@"save", @"audio destination mode=%ld", (long)mode);
-    if (mode != 2) {
-        self.pendingSavesToPhotos = mode == 1;
-        self.pendingSharesFile = mode == 3;
+    __weak YTKACEDownloadCoordinator *weakSelf = self;
+    void (^choose)(NSInteger) = ^(NSInteger choice) {
+        weakSelf.pendingSavesToPhotos = choice == 1;
+        weakSelf.pendingSharesFile = choice == 3;
+        weakSelf.pendingExportMode = YTKACEExportMode(choice);
         if (continuation != NULL) continuation();
+    };
+    if (mode != 2) {
+        choose(mode);
         return;
     }
-    __weak YTKACEDownloadCoordinator *weakSelf = self;
     NSArray *actions = @[
         [self sheetAction:YTKACELocalized(@"YTKACE Library")
-            icon:@"arrow.down.circle" secondary:nil handler:^{
-                weakSelf.pendingSavesToPhotos = NO;
-                weakSelf.pendingSharesFile = NO;
-                if (continuation != NULL) continuation();
-            }],
+            icon:@"arrow.down.circle" secondary:nil handler:^{ choose(0); }],
+        [self sheetAction:YTKACELocalized(@"Files")
+            icon:@"folder" secondary:nil handler:^{ choose(YTKACEExportFiles); }],
+        [self sheetAction:YTKACELocalized(@"Apple Music")
+            icon:@"music.note" secondary:nil handler:^{ choose(YTKACEExportMusic); }],
         [self sheetAction:YTKACELocalized(@"Photos")
-            icon:@"photo.on.rectangle" secondary:nil handler:^{
-                weakSelf.pendingSavesToPhotos = YES;
-                weakSelf.pendingSharesFile = NO;
-                if (continuation != NULL) continuation();
-            }],
+            icon:@"photo.on.rectangle" secondary:nil handler:^{ choose(1); }],
         [self sheetAction:YTKACELocalized(@"Share Sheet")
-            icon:@"square.and.arrow.up" secondary:nil handler:^{
-                weakSelf.pendingSavesToPhotos = NO;
-                weakSelf.pendingSharesFile = YES;
-                if (continuation != NULL) continuation();
-            }]
+            icon:@"square.and.arrow.up" secondary:nil handler:^{ choose(3); }]
     ];
     [self presentNativeSheetWithTitle:YTKACELocalized(@"Save to")
         subtitle:nil sourceView:sourceView actions:actions];
@@ -1409,7 +1424,8 @@ static void YTKACEKeepPhotosCodec(NSMutableArray<YTKACEStreamOption *> *options,
     for (YTKACEStreamOption *option in self.directOptions) {
         if (option.audioOnly) [audios addObject:option];
     }
-    if (self.pendingSavesToPhotos) {
+    // Music apps cannot play Opus.
+    if (self.pendingSavesToPhotos || self.pendingExportMode != 0) {
         YTKACEKeepPhotosCodec(audios, @"AAC", ^NSString *(YTKACEStreamOption *option) {
             return [NSString stringWithFormat:@"%@|%d", option.languageLabel,
                 [self isStableVolumeOption:option]];
@@ -1597,6 +1613,7 @@ static void YTKACEKeepPhotosCodec(NSMutableArray<YTKACEStreamOption *> *options,
     job.audioOnly = audioOnly;
     job.savesToPhotos = self.pendingSavesToPhotos;
     job.sharesFile = self.pendingSharesFile;
+    job.exportMode = self.pendingExportMode;
     job.useDirect = YTKACEDirectDownloadsEnabled() && !self.forceSABRNext;
     self.forceSABRNext = NO;
     if (!job.useDirect && self.directOptions.count != 0 &&
@@ -1605,8 +1622,8 @@ static void YTKACEKeepPhotosCodec(NSMutableArray<YTKACEStreamOption *> *options,
                          message:YTKACELocalized(@"The selected formats are unavailable.")];
         return;
     }
-    YTKACEDownloadLog(job.identifier, @"destination photos=%d share=%d",
-        job.savesToPhotos, job.sharesFile);
+    YTKACEDownloadLog(job.identifier, @"destination photos=%d share=%d export=%ld",
+        job.savesToPhotos, job.sharesFile, (long)job.exportMode);
     [self chooseCaptionsForJob:job then:^{
         [self launchJob:job];
     }];
@@ -1654,6 +1671,7 @@ static void YTKACEKeepPhotosCodec(NSMutableArray<YTKACEStreamOption *> *options,
     job.audioOnly = old.audioOnly;
     job.savesToPhotos = old.savesToPhotos;
     job.sharesFile = old.sharesFile;
+    job.exportMode = old.exportMode;
     job.useDirect = old.useDirect;
     job.captionURL = old.captionURL;
     job.captionLanguage = old.captionLanguage;
@@ -1809,14 +1827,29 @@ static void YTKACEKeepPhotosCodec(NSMutableArray<YTKACEStreamOption *> *options,
         [NSUserDefaults.standardUserDefaults integerForKey:key];
     YTKACEDownloadLog(@"save", @"playlist destination mode=%ld audio=%d",
         (long)mode, audioOnly);
+    // Exports go through the shared batch, so one step covers the whole playlist.
+    self.batchExportMode = audioOnly ? YTKACEExportMode(mode) : 0;
     if (mode != 2) {
-        handler(mode == 1, mode == 3);
+        handler(mode == 1, mode == 3 || self.batchExportMode != 0);
         return;
     }
     NSMutableArray *actions = [NSMutableArray array];
     [actions addObject:[self sheetAction:YTKACELocalized(@"YTKACE Library")
         icon:@"arrow.down.circle" secondary:nil
         handler:^{ handler(NO, NO); }]];
+    __weak YTKACEDownloadCoordinator *weakSelf = self;
+    if (audioOnly) {
+        [actions addObject:[self sheetAction:YTKACELocalized(@"Files")
+            icon:@"folder" secondary:nil handler:^{
+                weakSelf.batchExportMode = YTKACEExportFiles;
+                handler(NO, YES);
+            }]];
+        [actions addObject:[self sheetAction:YTKACELocalized(@"Apple Music")
+            icon:@"music.note" secondary:nil handler:^{
+                weakSelf.batchExportMode = YTKACEExportMusic;
+                handler(NO, YES);
+            }]];
+    }
     [actions addObject:[self sheetAction:YTKACELocalized(@"Photos")
         icon:@"photo.on.rectangle" secondary:nil
         handler:^{ handler(YES, NO); }]];
@@ -1854,14 +1887,17 @@ static void YTKACEKeepPhotosCodec(NSMutableArray<YTKACEStreamOption *> *options,
     id previousResponse = self.playerResponse;
     BOOL previousPhotos = self.pendingSavesToPhotos;
     BOOL previousShare = self.pendingSharesFile;
+    NSInteger previousExport = self.pendingExportMode;
     self.playerResponse = response;
     self.pendingSavesToPhotos = savesToPhotos;
     self.pendingSharesFile = sharesFile;
+    self.pendingExportMode = sharesFile ? self.batchExportMode : 0;
     [self beginSABRDownloadVideo:video audio:audio audioOnly:audioOnly
                         category:audioOnly ? @"Audio" : @"Video"];
     self.playerResponse = previousResponse;
     self.pendingSavesToPhotos = previousPhotos;
     self.pendingSharesFile = previousShare;
+    self.pendingExportMode = previousExport;
     return YES;
 }
 
@@ -2119,40 +2155,66 @@ static void YTKACEKeepPhotosCodec(NSMutableArray<YTKACEStreamOption *> *options,
 
 - (void)writeMetadataForJob:(YTKACEDownloadJob *)job
                 destination:(NSURL *)destination {
+    [self writeMetadataForJob:job destination:destination then:^{}];
+}
+
+// The handler runs on the main queue once the file is final.
+- (void)writeMetadataForJob:(YTKACEDownloadJob *)job
+                destination:(NSURL *)destination
+                       then:(dispatch_block_t)handler {
     NSURL *base = [destination URLByDeletingPathExtension];
     NSString *videoID = job.videoID;
     NSString *author = job.author;
     YTKACEAttachSponsorSegments(destination, videoID, author);
-    if (job.thumbnailURL == nil) return;
+    NSString *title = job.audioOnly
+        ? [YTKACEStreamResolver titleFromPlayerResponse:job.playerResponse] : nil;
+    NSString *artist = job.audioOnly ? author : nil;
+    if ([artist hasSuffix:@" - Topic"]) {
+        artist = [artist substringToIndex:artist.length - @" - Topic".length];
+    }
+    void (^embed)(NSData *, void (^)(NSError *)) = ^(NSData *artwork,
+                                                     void (^done)(NSError *)) {
+        [YTKACEFFmpegMuxer embedArtworkData:artwork title:title artist:artist
+            mediaURL:destination completion:^(NSError *embedError) {
+                done(embedError);
+                YTKACEAttachSponsorSegments(destination, videoID, author);
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    [NSNotificationCenter.defaultCenter
+                        postNotificationName:@"YTKACEDownloadLibraryChanged" object:nil];
+                    handler();
+                });
+            }];
+    };
+    if (job.thumbnailURL == nil) {
+        embed(nil, ^(__unused NSError *embedError) {});
+        return;
+    }
     NSURL *imageURL = [base URLByAppendingPathExtension:@"jpg"];
     NSString *identifier = job.identifier;
     NSURLSessionDataTask *task = [NSURLSession.sharedSession
-        dataTaskWithURL:job.thumbnailURL completionHandler:^(NSData *data,
-            NSURLResponse *response, NSError *error) {
+        dataTaskWithRequest:[NSURLRequest requestWithURL:job.thumbnailURL
+            cachePolicy:NSURLRequestUseProtocolCachePolicy timeoutInterval:20.0]
+        completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
         (void)response;
-        if (error == nil && data.length != 0) {
-            UIImage *image = [UIImage imageWithData:data];
-            NSData *artwork = image == nil ? data : UIImageJPEGRepresentation(image, 0.9);
+        UIImage *image = error == nil && data.length != 0 ? [UIImage imageWithData:data] : nil;
+        if (image != nil) {
+            NSData *artwork = UIImageJPEGRepresentation(image, 0.9);
             [artwork writeToURL:imageURL atomically:YES];
             YTKACEDownloadLog(identifier, @"thumbnail saved bytes=%lu",
                 (unsigned long)artwork.length);
-            [YTKACEFFmpegMuxer embedArtworkData:artwork mediaURL:destination
-                completion:^(NSError *embedError) {
-                    if (embedError == nil) {
-                        [NSFileManager.defaultManager removeItemAtURL:imageURL error:nil];
-                        YTKACEDownloadLog(identifier, @"thumbnail embedded");
-                    } else {
-                        YTKACEDownloadLog(identifier, @"thumbnail sidecar kept error=%@",
-                            embedError.localizedDescription);
-                    }
-                    YTKACEAttachSponsorSegments(destination, videoID, author);
-                    [NSNotificationCenter.defaultCenter
-                        postNotificationName:@"YTKACEDownloadLibraryChanged" object:nil];
-                }];
+            embed(artwork, ^(NSError *embedError) {
+                if (embedError == nil) {
+                    [NSFileManager.defaultManager removeItemAtURL:imageURL error:nil];
+                    YTKACEDownloadLog(identifier, @"thumbnail embedded");
+                } else {
+                    YTKACEDownloadLog(identifier, @"thumbnail sidecar kept error=%@",
+                        embedError.localizedDescription);
+                }
+            });
         } else {
             YTKACEDownloadLog(identifier, @"thumbnail failed error=%@",
-                error.localizedDescription ?: @"empty response");
-            YTKACEAttachSponsorSegments(destination, videoID, author);
+                error.localizedDescription ?: @"no usable image");
+            embed(nil, ^(__unused NSError *embedError) {});
         }
     }];
     [task resume];
@@ -2230,17 +2292,28 @@ static void YTKACEKeepPhotosCodec(NSMutableArray<YTKACEStreamOption *> *options,
                                         libraryURL:destination];
                 }];
             } else {
-                [strongSelf writeMetadataForJob:job destination:destination];
-                [YTKACEDownloadProgressView.sharedView finishJob:job.identifier
-                    success:YES message:YTKACELocalized(@"Complete")];
                 YTKACEDownloadLog(job.identifier, @"saved path=%@",
                                   destination.path);
                 [NSNotificationCenter.defaultCenter
                     postNotificationName:@"YTKACEDownloadLibraryChanged"
                                   object:nil];
-                if (job.sharesFile) {
-                    [strongSelf presentShareSheetForURL:destination];
+                dispatch_block_t finish = ^{
+                    [YTKACEDownloadProgressView.sharedView finishJob:job.identifier
+                        success:YES message:YTKACELocalized(@"Complete")];
+                };
+                if (job.sharesFile || job.exportMode != 0) {
+                    // The job stays active until the file is final, so a playlist
+                    // batch cannot be flushed before its last file is added.
+                    [strongSelf writeMetadataForJob:job destination:destination then:^{
+                        finish();
+                        [strongSelf presentShareSheetForURL:destination
+                                                 exportMode:job.exportMode];
+                        [strongSelf.activeJobs removeObjectForKey:job.identifier];
+                    }];
+                    return;
                 }
+                [strongSelf writeMetadataForJob:job destination:destination];
+                finish();
             }
             [strongSelf.activeJobs removeObjectForKey:job.identifier];
         }];
@@ -2456,7 +2529,13 @@ static void YTKACEKeepPhotosCodec(NSMutableArray<YTKACEStreamOption *> *options,
     NSArray<NSURL *> *urls = [self.batchShareURLs copy];
     self.batchSharing = NO;
     self.batchShareURLs = nil;
+    const NSInteger mode = self.batchExportMode;
+    self.batchExportMode = 0;
     if (urls.count == 0) return;
+    if (mode != 0) {
+        [self exportURLs:urls mode:mode];
+        return;
+    }
     dispatch_async(dispatch_get_main_queue(), ^{
         UIViewController *top = [self topViewController];
         if (top == nil) return;
@@ -2472,10 +2551,74 @@ static void YTKACEKeepPhotosCodec(NSMutableArray<YTKACEStreamOption *> *options,
     });
 }
 
-- (void)presentShareSheetForURL:(NSURL *)url {
+- (void)exportURLs:(NSArray<NSURL *> *)urls mode:(NSInteger)mode {
+    if (mode == YTKACEExportFiles) {
+        [self presentFilesExportForURLs:urls];
+        return;
+    }
+    __weak YTKACEDownloadCoordinator *weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        YTKACEAddToAppleMusic(urls, ^{ return [weakSelf topViewController]; });
+    });
+}
+
+- (void)presentFilesExportForURLs:(NSArray<NSURL *> *)urls {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc]
+            initForExportingURLs:urls asCopy:YES];
+        picker.delegate = self;
+        objc_setAssociatedObject(picker, YTKACEExportedURLsKey, urls,
+                                 OBJC_ASSOCIATION_COPY_NONATOMIC);
+        YTKACEDownloadLog(@"save", @"files export count=%lu", (unsigned long)urls.count);
+        [[self topViewController] presentViewController:picker animated:YES completion:nil];
+        if (picker.presentingViewController == nil) [self documentPickerWasCancelled:picker];
+    });
+}
+
+- (void)documentPicker:(UIDocumentPickerViewController *)controller
+didPickDocumentsAtURLs:(NSArray<NSURL *> *)saved {
+    NSArray<NSURL *> *sources = objc_getAssociatedObject(controller, YTKACEExportedURLsKey);
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        // Like Photos, Files takes the download out of the library, but only
+        // once an identical copy is confirmed there.
+        NSMutableArray<NSURL *> *moved = [NSMutableArray array];
+        for (NSURL *copy in saved) {
+            const BOOL scoped = [copy startAccessingSecurityScopedResource];
+            for (NSURL *source in sources) {
+                if ([moved containsObject:source] ||
+                    [source.URLByResolvingSymlinksInPath isEqual:copy.URLByResolvingSymlinksInPath] ||
+                    ![NSFileManager.defaultManager contentsEqualAtPath:source.path
+                                                               andPath:copy.path]) continue;
+                [moved addObject:source];
+                break;
+            }
+            if (scoped) [copy stopAccessingSecurityScopedResource];
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            for (NSURL *source in moved) YTKACEDeleteDownloadedFile(source);
+            YTKACEDownloadLog(@"save", @"files export saved=%lu moved=%lu of %lu",
+                (unsigned long)saved.count, (unsigned long)moved.count,
+                (unsigned long)sources.count);
+            YTKACEShowNotice(YTKACELocalized(@"Saved to Files"));
+            [NSNotificationCenter.defaultCenter
+                postNotificationName:@"YTKACEDownloadLibraryChanged" object:nil];
+        });
+    });
+}
+
+- (void)documentPickerWasCancelled:(__unused UIDocumentPickerViewController *)controller {
+    YTKACEShowNotice(YTKACELocalized(@"Not saved to Files. Kept in the YTKACE library."));
+}
+
+- (void)presentShareSheetForURL:(NSURL *)url exportMode:(NSInteger)mode {
     if (url == nil) return;
-    if (self.batchSharing) {
+    // A single share finishing during an export batch must not be exported with it.
+    if (self.batchSharing && mode == self.batchExportMode) {
         [self.batchShareURLs addObject:url];
+        return;
+    }
+    if (mode != 0) {
+        [self exportURLs:@[url] mode:mode];
         return;
     }
     dispatch_async(dispatch_get_main_queue(), ^{

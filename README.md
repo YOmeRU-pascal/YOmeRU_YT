@@ -5,7 +5,7 @@
 **iOS'ta YouTube için reklam engelleme, video indirme ve ayrıntılı ayarlar sunan Türkçe bir eklenti**<br>
 *A YouTube tweak for iOS with ad blocking, downloads and detailed settings, in Turkish*
 
-![Version](https://img.shields.io/badge/version-1.3.1-8B5CF6)
+![Version](https://img.shields.io/badge/version-1.4.0-8B5CF6)
 ![YouTube](https://img.shields.io/badge/YouTube-21.51.1-EC4899)
 ![iOS](https://img.shields.io/badge/iOS-15.0%2B-black)
 ![Rootless](https://img.shields.io/badge/jailbreak-rootless-F59E0B)
@@ -28,6 +28,7 @@
 - **Türkçe arayüz:** Ayarlar, indirme menüleri, oynatıcı düğmeleri ve uyarılar varsayılan olarak Türkçedir. Dili Ayarlar → Genel → Dil bölümünden değiştirebilirsiniz.
 - **Doğrudan galeriye kaydetme:** İndirilen videolar paylaşım menüsü açılmadan Fotoğraflar'a kaydedilir ve "Galeriye kaydedildi" bildirimi görünür.
 - **Gereksiz dönüştürme yok:** 1080p ve altında H.264 sürümü olan videolar yeniden kodlanmadan, özgün boyutlarına yakın kaydedilir. Fotoğraflar VP9 ve AV1 kabul etmediği için yalnızca bu videolar (genellikle 2K ve 4K) HEVC'ye dönüştürülür. Dönüştürme başarısız olursa video uygulama kitaplığında kalır.
+- **Sesi istediğiniz yere kaydetme:** İndirilen ses uygulama kitaplığına, Dosyalar'a veya doğrudan [Apple Müzik'e](#apple-müzike-kaydetme) gidebilir.
 - **Yeni görünüm:** YOmeRU YT adı ve el yazısı görünümlü, renk geçişli ayar başlığı.
 
 ## Özellikler
@@ -47,7 +48,22 @@
 2. Videoyu açıp indirme düğmesine dokunun.
 3. Videoyu veya sesi seçin, ardından listeden kaliteyi belirleyin. Listede yalnızca o videoda bulunan ve cihazınızın çözebildiği kaliteler görünür.
 
-Her seferinde sormaması için aynı sayfadaki **Video Kalitesi** ayarından varsayılan bir kalite seçebilirsiniz. Ses dosyaları **M4A** olarak uygulama kitaplığına kaydedilir. MP3 desteklenmez.
+Her seferinde sormaması için aynı sayfadaki **Video Kalitesi** ayarından varsayılan bir kalite seçebilirsiniz. Ses dosyaları **M4A** olarak kaydedilir. MP3 desteklenmez. Sesin nereye gideceğini **Ses Kayıt Konumu** ayarından seçersiniz; başlangıçta uygulama kitaplığıdır.
+
+## Apple Müzik'e kaydetme
+
+Şarkı gönderirken bilgisayar gerekmez. Bir kez eşleştirmeniz yeterlidir:
+
+1. iPhone'da Geliştirici Modu'nu, Wi-Fi'ı ve LocalDevVPN gibi bir geri döngü VPN'ini açın.
+2. Ayarlar → İndirilenler → **Apple Müzik Kurulumu**'na dokunun ve ekrandaki kodu iPhone'un Geliştirici Modu sayfasındaki **YOmeRU YT** satırına yazın.
+3. **Ses Kayıt Konumu**'nu **Apple Müzik** yapın. Gönderirken Wi-Fi ve VPN açık, YouTube ekranda olsun.
+
+Şarkının bir kopyası uygulama kitaplığında da kalır.
+
+> [!WARNING]
+> Bu özellik deneyseldir ve Müzik arşivine yazar. Yalnızca bir cihazda (iPhone 15 Pro, iOS 27.3, LiveContainer) denendi. Yeniden indiremeyeceğiniz şarkı ve zil seslerini önce yedekleyin.
+> - iTunes, Apple Devices veya 3uTools ile müzik eşzamanlamak gönderilen şarkıları silebilir.
+> - Arşivi Eşzamanla açıkken Müzik dışarıdan şarkı kabul etmez. Kapatmak, Apple Music'ten indirilenleri cihazdan siler.
 
 ## Gereksinimler
 
@@ -96,6 +112,7 @@ Etkinleştirme hizmeti, analiz veya telemetri yoktur. Güncelleme Uyarıları a�
 - **Turkish interface:** Settings, download menus, player buttons and alerts are in Turkish by default. To switch, open Ayarlar → Genel → Dil. The other 16 languages are still included.
 - **Straight to Photos:** Downloaded videos are saved to Photos without the share sheet, followed by a short notice.
 - **No needless conversion:** Videos with an H.264 version (1080p and below) are saved without re-encoding, close to their original size. Photos does not accept VP9 or AV1, so only those videos (usually 2K and 4K) are converted to HEVC. If the conversion fails, the video stays in the in-app library.
+- **Save audio where you want:** Downloaded audio can go to the in-app library, Files or straight to [Apple Music](#saving-to-apple-music).
 - **New look:** The YOmeRU YT name and a handwritten gradient settings title.
 
 ## Features
@@ -111,7 +128,22 @@ Etkinleştirme hizmeti, analiz veya telemetri yoktur. Güncelleme Uyarıları a�
 
 ## Downloading
 
-Turn on the **Download Button** in Settings → Downloads (it is off at first), open a video, tap the button, then choose video or audio and a quality. Set **Video Quality** on the same page to skip the question. Audio is saved as **M4A** in the in-app library. MP3 is not supported.
+Turn on the **Download Button** in Settings → Downloads (it is off at first), open a video, tap the button, then choose video or audio and a quality. Set **Video Quality** on the same page to skip the question. Audio is saved as **M4A**; MP3 is not supported. Choose where it goes with **Save Audio To**, which starts as the in-app library.
+
+## Saving to Apple Music
+
+No computer is needed to send songs. Pair once:
+
+1. On the iPhone, turn on Developer Mode, Wi-Fi and a loopback VPN such as LocalDevVPN.
+2. Tap **Apple Music Setup** in Settings → Downloads, note the code it shows, then enter it in the **YOmeRU YT** row on the iPhone's Developer Mode page.
+3. Set **Save Audio To** to **Apple Music**. Keep Wi-Fi and the VPN on and YouTube on screen while sending.
+
+A copy of the song also stays in the in-app library.
+
+> [!WARNING]
+> This feature is experimental and writes to your Music library. It was tried on one device only (iPhone 15 Pro, iOS 27.3, LiveContainer). First back up songs and ringtones you cannot download again.
+> - Syncing music with iTunes, Apple Devices or 3uTools can remove the songs you sent.
+> - Music takes no songs from outside while Sync Library is on. Turning it off removes Apple Music downloads from the device.
 
 ## Requirements
 

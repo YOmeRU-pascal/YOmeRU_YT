@@ -1,0 +1,1335 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index c2496f8..530edf2 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -1,5 +1,5 @@
+ [workspace]
+-members = ["crates/music-protocol", "crates/rustunes"]
++members = ["crates/music-protocol", "crates/rustunes", "crates/yomeru-bridge"]
+ default-members = ["crates/rustunes"]
+ resolver = "3"
+ 
+@@ -18,8 +18,8 @@ clap_complete = "4.6"
+ flate2 = { version = "=1.1.10", default-features = false, features = ["miniz_oxide"] }
+ hmac = "=0.12.1"
+ jpeg-encoder = { version = "=0.7.1", default-features = false, features = ["std"] }
+-image = { version = "=0.25.10", default-features = false, features = ["gif", "bmp", "tiff"] }
+-idevice = { version = "=0.1.68", default-features = false, features = ["usbmuxd", "ring", "syslog_relay", "afc", "heartbeat", "mdns"] }
++image = { version = "=0.25.10", default-features = false, features = ["jpeg", "gif", "bmp", "tiff"] }
++idevice = { version = "=0.1.68", default-features = false, features = ["usbmuxd", "ring", "syslog_relay", "afc", "heartbeat", "mdns", "rsd", "remote_pairing", "tunnel_tcp_stack"] }
+ lofty = { version = "=0.22.4", default-features = false }
+ libc = "=0.2.190"
+ mdns-sd = { version = "=0.21.5", default-features = false }
+@@ -36,3 +36,11 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-util", "ti
+ tracing = { version = "=0.1.44", default-features = false, features = ["std"] }
+ tracing-subscriber = { version = "=0.3.23", default-features = false, features = ["fmt"] }
+ ureq = { version = "=3.5.2", default-features = false, features = ["rustls"] }
++
++[patch.crates-io]
++idevice = { path = "../idevice-src" }
++
++[profile.release]
++opt-level = "s"
++lto = "thin"
++strip = "debuginfo"
+diff --git a/crates/music-protocol/src/catalogue/sqlite/companion_rows.rs b/crates/music-protocol/src/catalogue/sqlite/companion_rows.rs
+index 7d16304..e10fd5b 100644
+--- a/crates/music-protocol/src/catalogue/sqlite/companion_rows.rs
++++ b/crates/music-protocol/src/catalogue/sqlite/companion_rows.rs
+@@ -36,6 +36,9 @@ pub struct ItemRowCounts {
+     /// The gone tracks stray rows are left for: their distinct `item_pid`s
+     /// across the four tables, with the lowest and the highest.
+     pub stray_tracks: u64,
++    /// Every song by its own number and title, to prove none was lost. A row
++    /// an interrupted insertion left without audio is not a song.
++    pub songs: Vec<(i64, String)>,
+     pub stray_pids: Option<(i64, i64)>,
+     /// The highest `item_pid` of `item`, when it holds a row.
+     pub highest_item_pid: Option<i64>,
+@@ -92,6 +95,7 @@ impl ItemRowCounts {
+             items,
+             companions,
+             stray_tracks,
++            songs: songs(connection)?,
+             stray_pids: lowest.zip(highest),
+             highest_item_pid,
+         })
+@@ -181,3 +185,15 @@ impl ItemRowCounts {
+         }
+     }
+ }
++
++fn songs(connection: &Connection) -> rusqlite::Result<Vec<(i64, String)>> {
++    connection
++        .prepare(
++            "SELECT i.item_pid, e.title FROM item i \
++             LEFT JOIN item_extra e ON e.item_pid = i.item_pid \
++             LEFT JOIN item_store s ON s.item_pid = i.item_pid \
++             WHERE NOT (s.sync_id IS NOT NULL AND s.sync_id != 0 AND i.base_location_id = 0 AND (e.location IS NULL OR e.location = ''))",
++        )?
++        .query_map([], |row| Ok((row.get(0)?, row.get::<_, Option<String>>(1)?.unwrap_or_default())))?
++        .collect()
++}
+diff --git a/crates/music-protocol/src/catalogue/sqlite/tables/custody.rs b/crates/music-protocol/src/catalogue/sqlite/tables/custody.rs
+index ca47e84..79c0670 100644
+--- a/crates/music-protocol/src/catalogue/sqlite/tables/custody.rs
++++ b/crates/music-protocol/src/catalogue/sqlite/tables/custody.rs
+@@ -46,12 +46,7 @@ impl Materialized<'_> {
+     /// caller.
+     pub fn ensure_disjoint_output(&self, proposed: &Path) -> Result<()> {
+         self.recheck()?;
+-        let mut protected = PathBuf::from("/");
+-        for ancestor in &self.output.root.ancestors {
+-            if let Some(name) = &ancestor.name {
+-                protected.push(OsStr::from_bytes(name.to_bytes()));
+-            }
+-        }
++        let mut protected = self.output.root.parent.path.clone();
+         protected.push(OsStr::from_bytes(self.output.root.name.to_bytes()));
+         ensure!(
+             !proposed.starts_with(&protected) && !protected.starts_with(proposed),
+@@ -335,10 +330,10 @@ fn digest_held(file: &File, bytes: u64, budget: &Budget) -> Result<[u8; 32]> {
+ struct Ancestor {
+     file: File,
+     metadata: Metadata,
+-    name: Option<CString>,
++    path: PathBuf,
+ }
+ struct Root {
+-    ancestors: Vec<Ancestor>,
++    parent: Ancestor,
+     name: CString,
+     file: File,
+     metadata: Metadata,
+@@ -349,28 +344,19 @@ impl Root {
+         budget.check()?;
+         let parent_path = out.parent().context("SQL custody parent absent")?;
+         let name = component(out.file_name().context("SQL custody root name absent")?)?;
+-        let first = File::open("/")?;
+-        let metadata = first.metadata()?;
+-        let mut ancestors = vec![Ancestor {
++        // The app sandbox lets no process open the container's ancestors: the
++        // custody starts at the private parent.
++        let first = std::os::unix::fs::OpenOptionsExt::custom_flags(
++            fs::OpenOptions::new().read(true),
++            libc::O_DIRECTORY | libc::O_NOFOLLOW,
++        )
++        .open(parent_path)?;
++        let ancestor = Ancestor {
++            metadata: first.metadata()?,
+             file: first,
+-            metadata,
+-            name: None,
+-        }];
+-        for part in parent_path.components() {
+-            budget.check()?;
+-            if let Component::Normal(part) = part {
+-                let name = component(part)?;
+-                let file = open_directory(&ancestors.last().unwrap().file, &name)?;
+-                let metadata = file.metadata()?;
+-                ensure!(metadata.is_dir(), "SQL custody ancestor is not directory");
+-                ancestors.push(Ancestor {
+-                    file,
+-                    metadata,
+-                    name: Some(name),
+-                });
+-            }
+-        }
+-        let parent = &ancestors.last().context("SQL custody parent missing")?.file;
++            path: parent_path.to_owned(),
++        };
++        let parent = &ancestor.file;
+         private(&parent.metadata()?, true)?;
+         ensure!(
+             stat_at(parent, &name)?.is_none(),
+@@ -389,7 +375,7 @@ impl Root {
+         parent.sync_all()?;
+         budget.check()?;
+         let root = Self {
+-            ancestors,
++            parent: ancestor,
+             name,
+             file,
+             metadata,
+@@ -399,33 +385,22 @@ impl Root {
+     }
+     fn check(&self, budget: &Budget) -> Result<()> {
+         budget.check()?;
+-        for (index, ancestor) in self.ancestors.iter().enumerate() {
+-            budget.check()?;
+-            let held = ancestor.file.metadata()?;
+-            ensure!(
+-                held.is_dir()
+-                    && held.dev() == ancestor.metadata.dev()
+-                    && held.ino() == ancestor.metadata.ino()
+-                    && held.mode() == ancestor.metadata.mode()
+-                    && held.uid() == ancestor.metadata.uid(),
+-                "held SQL ancestor identity changed"
+-            );
+-            if let Some(name) = &ancestor.name {
+-                let named = stat_at(&self.ancestors[index - 1].file, name)?
+-                    .context("named SQL ancestor disappeared")?;
+-                ensure!(
+-                    identity(&held, &named),
+-                    "named SQL ancestor identity changed"
+-                );
+-            } else {
+-                let named = fs::symlink_metadata("/")?;
+-                ensure!(
+-                    held.dev() == named.dev() && held.ino() == named.ino(),
+-                    "named SQL root ancestor identity changed"
+-                );
+-            }
+-        }
+-        let parent = &self.ancestors.last().unwrap().file;
++        let ancestor = &self.parent;
++        let held = ancestor.file.metadata()?;
++        ensure!(
++            held.is_dir()
++                && held.dev() == ancestor.metadata.dev()
++                && held.ino() == ancestor.metadata.ino()
++                && held.mode() == ancestor.metadata.mode()
++                && held.uid() == ancestor.metadata.uid(),
++            "held SQL parent identity changed"
++        );
++        let named = fs::symlink_metadata(&ancestor.path)?;
++        ensure!(
++            named.is_dir() && held.dev() == named.dev() && held.ino() == named.ino(),
++            "named SQL parent identity changed"
++        );
++        let parent = &ancestor.file;
+         private(&parent.metadata()?, true)?;
+         let held = self.file.metadata()?;
+         private(&held, true)?;
+@@ -497,7 +472,7 @@ impl Root {
+         loop {
+             budget.check()?;
+             unsafe {
+-                *libc::__errno_location() = 0;
++                *libc::__error() = 0;
+             }
+             let entry = unsafe { libc::readdir(stream.0) };
+             if entry.is_null() {
+diff --git a/crates/music-protocol/src/protocol/session.rs b/crates/music-protocol/src/protocol/session.rs
+index 8ab6c01..64e1aef 100644
+--- a/crates/music-protocol/src/protocol/session.rs
++++ b/crates/music-protocol/src/protocol/session.rs
+@@ -1498,6 +1498,26 @@ fn check_allowed(params: &Dictionary) -> Result<()> {
+     Ok(())
+ }
+ 
++/// Listen until the phone says what it takes, sending nothing, and refuse as
++/// a session would: with Sync Library on it takes no Music from a computer.
++pub async fn check_takes_music(provider: &dyn IdeviceProvider, limit: Duration) -> Result<()> {
++    tokio::time::timeout(limit, async {
++        let mut transport = SessionTransport::connect(provider).await?;
++        for _ in 0..64 {
++            let frame = transport.0.read_frame().await?;
++            let value: Value = plist::from_bytes(&frame[4..])?;
++            let message = value.as_dictionary().context("ATC frame is no dictionary")?;
++            if message.get("Command").and_then(Value::as_string) == Some("SyncAllowed") {
++                let params = message.get("Params").and_then(Value::as_dictionary);
++                return check_allowed(params.context("SyncAllowed has no Params")?);
++            }
++        }
++        anyhow::bail!("the iPhone did not say what it takes")
++    })
++    .await
++    .context("the iPhone did not say in time what it takes")?
++}
++
+ struct SessionTransport(atc::Atc);
+ 
+ impl IdeviceService for SessionTransport {
+diff --git a/crates/music-protocol/src/protocol/transfer.rs b/crates/music-protocol/src/protocol/transfer.rs
+index 2aa14eb..baa0607 100644
+--- a/crates/music-protocol/src/protocol/transfer.rs
++++ b/crates/music-protocol/src/protocol/transfer.rs
+@@ -1439,6 +1439,12 @@ impl Transfer {
+         self.remove_checked(path, bytes, true).await
+     }
+ 
++    /// Remove `path` only while it holds exactly `bytes`; false when it is
++    /// absent, and anything else there refuses.
++    pub async fn remove_exact(&mut self, path: &str, bytes: &[u8]) -> Result<bool> {
++        self.remove_checked(path, bytes, false).await
++    }
++
+     /// Remove a song file a sync left in a music folder that no track names,
+     /// which the caller found with the stat `found`. Only a path
+     /// `leftover_media_path` accepts, holding a regular file of the same
+diff --git a/crates/rustunes/Cargo.toml b/crates/rustunes/Cargo.toml
+index f758c27..3648aa8 100644
+--- a/crates/rustunes/Cargo.toml
++++ b/crates/rustunes/Cargo.toml
+@@ -14,6 +14,7 @@ anyhow.workspace = true
+ clap.workspace = true
+ clap_complete.workspace = true
+ idevice.workspace = true
++image.workspace = true
+ libc.workspace = true
+ lofty.workspace = true
+ mdns-sd.workspace = true
+diff --git a/crates/rustunes/src/engine.rs b/crates/rustunes/src/engine.rs
+index a1aaa04..543ff45 100644
+--- a/crates/rustunes/src/engine.rs
++++ b/crates/rustunes/src/engine.rs
+@@ -27,7 +27,7 @@ pub use crate::engine::execution::delete::{
+     Report as DeletionResult, TrackId,
+ };
+ pub use crate::engine::execution::device::{
+-    Config as DeviceConfig, Event as DeviceEvent, NoUsbPhone, START_USBMUXD,
++    Config as DeviceConfig, Event as DeviceEvent, NoUsbPhone, START_USBMUXD, tunnel,
+ };
+ pub use crate::engine::execution::leftover_files::{LeftoverFile, LeftoverOffer, total_bytes};
+ pub use crate::engine::execution::sync::Options as SyncRequest;
+@@ -328,6 +328,82 @@ impl Engine {
+         }))
+         .await
+     }
++    /// Refuse when the phone takes no music from a computer. Sends nothing.
++    pub async fn check_takes_music(&self) -> Result<()> {
++        self.check()?;
++        self.scope(Box::pin(async {
++            let provider = execution::device::provider().await?;
++            music_protocol::protocol::session::check_takes_music(
++                &provider,
++                std::time::Duration::from_secs(20),
++            )
++            .await
++        }))
++        .await
++    }
++
++    /// Remove the files `check_device` reports as `clearable`, once each is
++    /// copied to the new directory `backup` and synced to disk. Every file is
++    /// read back and must still equal its copy just before it is removed.
++    pub async fn clear_leftovers(&self, trace: &Path, backup: &Path) -> Result<Vec<&'static str>> {
++        use anyhow::Context as _;
++        use std::{io::Write as _, os::unix::fs::DirBuilderExt as _};
++        const CAP: u64 = 64 * 1024 * 1024;
++        self.check()?;
++        self.scope(Box::pin(async {
++            let provider = tokio::time::timeout(
++                std::time::Duration::from_secs(15),
++                execution::device::provider(),
++            )
++            .await
++            .map_err(|_| anyhow::anyhow!("timed out discovering the device"))??;
++            let deadline = self.control(180).deadline;
++            let inspection = verification::readiness::inspect(&provider, trace, deadline).await?;
++            let paths = inspection.clearable();
++            anyhow::ensure!(!paths.is_empty(), "the iPhone changed; nothing was removed");
++            let mut private = std::fs::DirBuilder::new();
++            private.mode(0o700);
++            private.create(backup)?;
++            let removal = trace.join("removal");
++            private.create(&removal)?;
++            // Locked: it can remove only a file it reads back as the copy.
++            let mut afc =
++                music_protocol::protocol::transfer::Transfer::connect(&provider, &removal, deadline)
++                    .await?;
++            let mut copies = Vec::new();
++            for path in paths {
++                let found = afc.stat(path).await?.context("a file to clear is gone")?;
++                anyhow::ensure!(
++                    found.get("st_ifmt").map(String::as_str) == Some("S_IFREG"),
++                    "{path} is not a regular file; nothing was removed"
++                );
++                let size: u64 = found.get("st_size").context("no file size")?.parse()?;
++                anyhow::ensure!(size <= CAP, "{path} is too large; nothing was removed");
++                let mut bytes = Vec::new();
++                afc.read_exact(path, size, CAP, &mut bytes).await?;
++                let copy = backup.join(path.rsplit('/').next().unwrap_or(path));
++                let mut file = std::fs::File::create_new(&copy)?;
++                file.write_all(&bytes)?;
++                file.sync_all()?;
++                anyhow::ensure!(std::fs::read(&copy)? == bytes, "a copy could not be read back");
++                copies.push((path, bytes));
++            }
++            for folder in [Some(backup), backup.parent()].into_iter().flatten() {
++                std::fs::File::open(folder)?.sync_all()?;
++            }
++            let mut removed = Vec::new();
++            for (path, bytes) in &copies {
++                self.check()?;
++                anyhow::ensure!(
++                    afc.remove_exact(path, bytes).await?,
++                    "{path} went away by itself; stopped"
++                );
++                removed.push(*path);
++            }
++            Ok(removed)
++        }))
++        .await
++    }
+     pub async fn cover(&self, request: CoverRequest<'_>) -> Result<CoverResult> {
+         self.check()?;
+         self.scope(Box::pin(crate::engine::execution::cover::run_retrying(
+@@ -612,3 +688,8 @@ mod tests;
+ pub(crate) mod execution;
+ 
+ pub(crate) mod recovery;
++
++/// Free what earlier runs in `state` left that no journal needs.
++pub fn prune_runs(state: &Path) -> Result<()> {
++    state::layout::prune_runs(state).map(|_| ())
++}
+diff --git a/crates/rustunes/src/engine/execution/cover.rs b/crates/rustunes/src/engine/execution/cover.rs
+index e2873cf..7b0262c 100644
+--- a/crates/rustunes/src/engine/execution/cover.rs
++++ b/crates/rustunes/src/engine/execution/cover.rs
+@@ -2,7 +2,7 @@
+ //! retransferred. Completion requires independent SQL and permanent-image proof.
+ use std::{
+     fs::{self, File},
+-    os::unix::fs::{DirBuilderExt, PermissionsExt},
++    os::unix::fs::DirBuilderExt,
+     path::Path,
+     sync::Arc,
+     time::SystemTime,
+@@ -80,7 +80,6 @@ pub(crate) async fn run(options: Options<'_>, engine: &Engine) -> Result<CoverRe
+     let cover = source_art
+         .cover
+         .context("source contains no supported embedded JPEG or PNG cover")?;
+-    require_decoder()?;
+     fs::DirBuilder::new().mode(0o700).create(options.trace)?;
+     File::open(
+         options
+@@ -371,18 +370,3 @@ pub(crate) fn cancel_unstarted(snapshot: &Path, journal: &Path) -> Result<bool>
+         _ => Ok(false),
+     }
+ }
+-
+-/// Fail before any transfer when the required image decoder is unavailable.
+-pub fn require_decoder() -> Result<()> {
+-    let available = std::env::var_os("PATH").is_some_and(|paths| {
+-        std::env::split_paths(&paths).any(|directory| {
+-            fs::metadata(directory.join("ffmpeg"))
+-                .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+-        })
+-    });
+-    ensure!(
+-        available,
+-        "FFmpeg is required for permanent artwork verification; install ffmpeg before syncing covers"
+-    );
+-    Ok(())
+-}
+diff --git a/crates/rustunes/src/engine/execution/device.rs b/crates/rustunes/src/engine/execution/device.rs
+index fbec9be..6a7515d 100644
+--- a/crates/rustunes/src/engine/execution/device.rs
++++ b/crates/rustunes/src/engine/execution/device.rs
+@@ -4,6 +4,7 @@
+ //! from USB. Pairing records are read, never created or repaired by this
+ //! module.
+ mod lock;
++pub mod tunnel;
+ mod wifi;
+ 
+ use anyhow::{Context, Result, ensure};
+@@ -39,6 +40,7 @@ pub struct Config {
+     socket: Option<OsString>,
+     wifi: Option<WifiConfig>,
+     locks: Option<PathBuf>,
++    tunnel: Option<tunnel::Tunnel>,
+ }
+ #[derive(Clone, PartialEq)]
+ struct WifiConfig {
+@@ -96,6 +98,7 @@ impl Config {
+             socket,
+             wifi: None,
+             locks: None,
++            tunnel: None,
+         })
+     }
+     /// Reach the phone over Wi-Fi instead of USB: find it by Bonjour, or at
+@@ -153,6 +156,11 @@ impl Config {
+     pub fn wifi_fallback(&self) -> Option<NoUsbPhone> {
+         self.wifi.as_ref().and_then(|wifi| wifi.fallback)
+     }
++    /// Reach the phone over an open RemotePairing tunnel.
++    pub fn over_tunnel(mut self, tunnel: tunnel::Tunnel) -> Self {
++        self.tunnel = Some(tunnel);
++        self
++    }
+     /// Lock each phone a run reaches with a file in `directory`, so that no
+     /// other run uses it at the same time (see `lock`).
+     pub fn locked_in(mut self, directory: Option<PathBuf>) -> Self {
+@@ -175,6 +183,7 @@ struct Scope {
+     selected: Option<String>,
+     socket: Option<OsString>,
+     wifi: Option<WifiConfig>,
++    tunnel: Option<tunnel::Tunnel>,
+     /// The phone found over Wi-Fi, reused by later lookups in this scope and
+     /// in nested scopes of the same configuration. Its heartbeat stops when
+     /// the outermost of them ends.
+@@ -217,6 +226,7 @@ pub async fn scope_with_observer<F: std::future::Future>(
+                 selected,
+                 socket: config.socket,
+                 wifi: config.wifi,
++                tunnel: config.tunnel,
+                 found,
+                 snapshot,
+                 locks: config.locks,
+@@ -395,6 +405,15 @@ fn select_device(mut devices: Vec<UsbmuxdDevice>, selected: Option<&str>) -> Res
+ }
+ /// The selected phone over the configured transport.
+ pub async fn provider() -> Result<DeviceProvider> {
++    let tunnel = CURRENT
++        .try_with(|scope| scope.tunnel.clone())
++        .context("device configuration scope is required")?;
++    if let Some(tunnel) = tunnel {
++        let provider = DeviceProvider::tunnel(tunnel);
++        lock_phone(&provider.udid)?;
++        crate::engine::state::audio_index::cache::phone_selected(&provider.udid);
++        return Ok(provider);
++    }
+     let provider = match wifi_config()? {
+         None => usb_provider().await,
+         Some(config) => wifi_provider(&config).await,
+@@ -532,6 +551,7 @@ pub struct DeviceProvider {
+ enum Route {
+     Usb(UsbmuxdProvider),
+     Wifi(wifi::Phone),
++    Tunnel(tunnel::Tunnel),
+ }
+ impl DeviceProvider {
+     pub fn usb(provider: UsbmuxdProvider) -> Self {
+@@ -544,8 +564,26 @@ impl DeviceProvider {
+         match &self.route {
+             Route::Usb(_) => Transport::Usb,
+             Route::Wifi(phone) => Transport::Wifi(phone.address()),
++            Route::Tunnel(tunnel) => Transport::Wifi(tunnel.address()),
+         }
+     }
++    pub(crate) fn tunnel(tunnel: tunnel::Tunnel) -> Self {
++        Self {
++            udid: tunnel.udid().to_owned(),
++            route: Route::Tunnel(tunnel),
++        }
++    }
++    /// A Lockdown connection that may read values: a paired session, or the
++    /// tunnel's trusted Lockdown, which needs none.
++    pub(crate) async fn lockdown(&self) -> Result<LockdownClient, IdeviceError> {
++        if let Route::Tunnel(tunnel) = &self.route {
++            return tunnel.lockdown().await;
++        }
++        let pairing = self.get_pairing_file().await?;
++        let mut lockdown = LockdownClient::connect(self).await?;
++        lockdown.start_session(&pairing).await?;
++        Ok(lockdown)
++    }
+ }
+ type Connecting<T> = Pin<Box<dyn Future<Output = Result<T, IdeviceError>> + Send>>;
+ impl IdeviceProvider for DeviceProvider {
+@@ -553,6 +591,7 @@ impl IdeviceProvider for DeviceProvider {
+         match &self.route {
+             Route::Usb(provider) => provider.connect(port),
+             Route::Wifi(phone) => phone.connect(port),
++            Route::Tunnel(_) => Box::pin(async { Err(IdeviceError::ServiceNotFound) }),
+         }
+     }
+     fn label(&self) -> &str {
+@@ -562,6 +601,13 @@ impl IdeviceProvider for DeviceProvider {
+         match &self.route {
+             Route::Usb(provider) => provider.get_pairing_file(),
+             Route::Wifi(phone) => phone.pairing_file(),
++            Route::Tunnel(_) => Box::pin(async { Err(IdeviceError::ServiceNotFound) }),
++        }
++    }
++    fn service(&self, name: &str) -> Option<Connecting<Idevice>> {
++        match &self.route {
++            Route::Tunnel(tunnel) => Some(tunnel.service(name)),
++            _ => None,
+         }
+     }
+ }
+diff --git a/crates/rustunes/src/engine/execution/device/tunnel.rs b/crates/rustunes/src/engine/execution/device/tunnel.rs
+new file mode 100644
+index 0000000..8ad0a60
+--- /dev/null
++++ b/crates/rustunes/src/engine/execution/device/tunnel.rs
+@@ -0,0 +1,179 @@
++//! The phone reached by itself: a RemotePairing session at a loopback address
++//! (a VPN that hands the packets back), the tunnel it opens, and the lockdown
++//! services the phone lists there as `<name>.shim.remote`.
++use super::{Connecting, DeviceProvider, LABEL, wifi};
++
++use std::{
++    collections::HashMap,
++    fmt,
++    future::Future,
++    net::{IpAddr, SocketAddr},
++    path::Path,
++    sync::Arc,
++    time::Duration,
++};
++
++use anyhow::{Context, Result, bail};
++use idevice::{
++    Idevice, IdeviceError, RsdService,
++    lockdown::LockdownClient,
++    provider::RsdProvider,
++    remote_pairing::{
++        RemotePairingClient, RpPairingFile, RpPairingSocket, connect_tls_psk_tunnel_native,
++    },
++    rsd::RsdHandshake,
++    tcp::{adapter::Adapter, handle::AdapterHandle},
++};
++use tokio::{net::TcpStream, sync::Mutex, time::timeout};
++
++/// The pairing service's usual port. A phone that moved it announces the other
++/// one as `_remotepairing._tcp`, which the caller looks up.
++const PORT: u16 = 49152;
++const STEP: Duration = Duration::from_secs(10);
++
++/// Stable prefixes the caller turns into advice.
++pub const UNREACHABLE: &str = "tunnel_unreachable";
++pub const UNPAIRED: &str = "tunnel_unpaired";
++
++struct Inner {
++    udid: String,
++    address: IpAddr,
++    ports: HashMap<String, u16>,
++    adapter: Mutex<AdapterHandle>,
++}
++#[derive(Clone)]
++pub struct Tunnel(Arc<Inner>);
++impl fmt::Debug for Tunnel {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        f.debug_struct("Tunnel")
++            .field("address", &self.0.address)
++            .finish_non_exhaustive()
++    }
++}
++
++/// Keeps the phone's services open and the phone awake while it lives.
++pub struct Held {
++    _heartbeat: wifi::Heartbeat,
++    _keep_awake: wifi::KeepAwake,
++}
++
++async fn step<T, E: std::error::Error + Send + Sync + 'static>(
++    what: &'static str,
++    work: impl Future<Output = Result<T, E>>,
++) -> Result<T> {
++    match timeout(STEP, work).await {
++        Ok(result) => result.context(what),
++        Err(_) => bail!("{UNREACHABLE}: timed out: {what}"),
++    }
++}
++
++impl Tunnel {
++    pub async fn open(address: IpAddr, announced: &[u16], pairing_file: &Path) -> Result<Self> {
++        let mut pairing = RpPairingFile::read_from_file(pairing_file)
++            .await
++            .context(UNPAIRED)?;
++        let mut found = Err(anyhow::anyhow!(UNREACHABLE));
++        for port in std::iter::once(PORT).chain(announced.iter().copied()) {
++            found = step(
++                "connecting to the pairing service",
++                TcpStream::connect((address, port)),
++            )
++            .await
++            .context(UNREACHABLE);
++            if found.is_ok() {
++                break;
++            }
++        }
++        let stream = found?;
++        let mut client = RemotePairingClient::new(RpPairingSocket::new(stream), LABEL);
++        step("greeting the pairing service", client.attempt_pair_verify())
++            .await
++            .context(UNREACHABLE)?;
++        // Never `RemotePairingClient::connect`: it would start a new pairing.
++        step("verifying the pairing", client.validate_pairing(&mut pairing))
++            .await
++            .map_err(|error| {
++                if format!("{error:#}").contains(UNREACHABLE) {
++                    error
++                } else {
++                    error.context(UNPAIRED)
++                }
++            })?;
++        let port = step("opening the tunnel", client.create_tcp_listener()).await?;
++        let stream = step(
++            "connecting to the tunnel",
++            TcpStream::connect(SocketAddr::new(address, port)),
++        )
++        .await?;
++        stream.set_nodelay(true)?;
++        let tunnel = step(
++            "securing the tunnel",
++            connect_tls_psk_tunnel_native(stream, client.encryption_key()),
++        )
++        .await?;
++        let info = &tunnel.info;
++        let (host, phone): (IpAddr, IpAddr) =
++            (info.client_address.parse()?, info.server_address.parse()?);
++        let (mtu, rsd_port) = (usize::from(info.mtu), info.server_rsd_port);
++        let mut adapter = Adapter::new(Box::new(tunnel.into_inner()), host, phone);
++        adapter.set_mss(mtu.clamp(1280, 8192) - 60);
++        let mut adapter = adapter.to_async_handle();
++        let rsd = step("opening service discovery", adapter.connect(rsd_port)).await?;
++        let handshake = step("listing the phone's services", RsdHandshake::new(rsd)).await?;
++        let Some(udid) = handshake
++            .properties
++            .get("UniqueDeviceID")
++            .and_then(|value| value.as_string())
++        else {
++            bail!("the phone did not name itself in the tunnel");
++        };
++        Ok(Self(Arc::new(Inner {
++            udid: udid.to_owned(),
++            address,
++            ports: handshake
++                .services
++                .into_iter()
++                .map(|(name, service)| (name, service.port))
++                .collect(),
++            adapter: Mutex::new(adapter),
++        })))
++    }
++    pub fn udid(&self) -> &str {
++        &self.0.udid
++    }
++    pub(super) fn address(&self) -> IpAddr {
++        self.0.address
++    }
++    pub async fn hold(&self) -> Held {
++        let provider = DeviceProvider::tunnel(self.clone());
++        Held {
++            _heartbeat: wifi::Heartbeat::start(&provider).await,
++            _keep_awake: wifi::KeepAwake::start(&provider).await,
++        }
++    }
++    async fn stream(&self, name: &str) -> Result<Box<dyn idevice::ReadWrite>, IdeviceError> {
++        let port = *self.0.ports.get(name).ok_or(IdeviceError::ServiceNotFound)?;
++        // Bounded with its wait for the lock: a stalled connection must not
++        // hold up every later one.
++        timeout(STEP, async {
++            let mut adapter = self.0.adapter.lock().await;
++            adapter.connect_to_service_port(port).await
++        })
++        .await
++        .map_err(|_| IdeviceError::Timeout)?
++    }
++    pub(super) async fn lockdown(&self) -> Result<LockdownClient, IdeviceError> {
++        let stream = self.stream(&LockdownClient::rsd_service_name()).await?;
++        <LockdownClient as RsdService>::from_stream(stream).await
++    }
++    pub(super) fn service(&self, name: &str) -> Connecting<Idevice> {
++        let (tunnel, name) = (self.clone(), format!("{name}.shim.remote"));
++        Box::pin(async move {
++            let mut idevice = Idevice::new(tunnel.stream(&name).await?, LABEL);
++            timeout(STEP, idevice.rsd_checkin())
++                .await
++                .map_err(|_| IdeviceError::Timeout)??;
++            Ok(idevice)
++        })
++    }
++}
+diff --git a/crates/rustunes/src/engine/execution/device/wifi.rs b/crates/rustunes/src/engine/execution/device/wifi.rs
+index 3f0a86c..3fa143e 100644
+--- a/crates/rustunes/src/engine/execution/device/wifi.rs
++++ b/crates/rustunes/src/engine/execution/device/wifi.rs
+@@ -911,13 +911,13 @@ async fn held_awake(provider: &DeviceProvider) -> (Heartbeat, KeepAwake) {
+ /// from a host without one. The phone announces sleep on it (SleepyTime) and
+ /// then closes every service connection; otherwise the connection lapses
+ /// quietly.
+-struct Heartbeat {
++pub(super) struct Heartbeat {
+     task: Option<tokio::task::JoinHandle<()>>,
+     slept: Arc<AtomicBool>,
+ }
+ impl Heartbeat {
+     /// Connects before returning, so later connections find it held.
+-    async fn start(provider: &DeviceProvider) -> Self {
++    pub(super) async fn start(provider: &DeviceProvider) -> Self {
+         let slept = Arc::new(AtomicBool::new(false));
+         let task = match HeartbeatClient::connect(provider).await {
+             Ok(client) => Some(tokio::spawn(heartbeat(client, Arc::clone(&slept)))),
+@@ -980,7 +980,7 @@ async fn heartbeat(mut client: HeartbeatClient, slept: Arc<AtomicBool>) {
+ /// within a minute. The agent answers one command per connection (a second
+ /// closes it), so each renewal is a new connection, and the previous one is
+ /// closed only once its successor holds.
+-struct KeepAwake(Option<tokio::task::JoinHandle<()>>);
++pub(super) struct KeepAwake(Option<tokio::task::JoinHandle<()>>);
+ const ASSERTION_TIMEOUT: Duration = Duration::from_secs(60);
+ const ASSERTION_RENEWAL: Duration = Duration::from_secs(20);
+ const ASSERTION_REPLY: Duration = Duration::from_secs(10);
+@@ -988,7 +988,7 @@ const MAX_ASSERTION_REPLY: usize = 64 << 10;
+ impl KeepAwake {
+     /// Best effort: a phone that refuses keeps the old behaviour, and the
+     /// heartbeat still reports when it sleeps.
+-    async fn start(provider: &DeviceProvider) -> Self {
++    pub(super) async fn start(provider: &DeviceProvider) -> Self {
+         let Some(mut held) = assertion(provider).await else {
+             tracing::warn!(
+                 "The phone did not take a Wi-Fi sync power assertion, so a locked phone may sleep"
+diff --git a/crates/rustunes/src/engine/execution/flac_to_alac.rs b/crates/rustunes/src/engine/execution/flac_to_alac.rs
+index 97b32f3..9286bcd 100644
+--- a/crates/rustunes/src/engine/execution/flac_to_alac.rs
++++ b/crates/rustunes/src/engine/execution/flac_to_alac.rs
+@@ -293,7 +293,7 @@ fn process(name: &str) -> Option<u32> {
+ }
+ 
+ fn running(process: u32) -> bool {
+-    Path::new(&format!("/proc/{process}")).exists()
++    crate::engine::state::layout::running(process)
+ }
+ 
+ /// Whether the conversion directory `name` belongs to another process that
+@@ -720,6 +720,7 @@ fn run(
+     // async-signal-safe system calls, allocating nothing.
+     unsafe {
+         command.pre_exec(move || {
++            #[cfg(target_os = "linux")]
+             if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 {
+                 return Err(io::Error::last_os_error());
+             }
+diff --git a/crates/rustunes/src/engine/execution/insert_batch.rs b/crates/rustunes/src/engine/execution/insert_batch.rs
+index 2933195..046976e 100644
+--- a/crates/rustunes/src/engine/execution/insert_batch.rs
++++ b/crates/rustunes/src/engine/execution/insert_batch.rs
+@@ -54,7 +54,7 @@ use crate::{
+     },
+     engine::{
+         execution::{
+-            cover, flac_to_alac, insert,
++            flac_to_alac, insert,
+             removal_batch::{self, Before, controlled, hex, next_directory, sha},
+         },
+         recovery::stale_staging,
+@@ -2179,7 +2179,6 @@ async fn verify_covers(
+     locationless: &BTreeSet<u64>,
+     control: &Control,
+ ) -> Result<CoverReadback> {
+-    cover::require_decoder()?;
+     let mut drift: Option<String> = None;
+     for attempt in 1..=COVER_READBACKS {
+         let (capture, prefix) = match attempt {
+diff --git a/crates/rustunes/src/engine/execution/leftover_files.rs b/crates/rustunes/src/engine/execution/leftover_files.rs
+index 9169139..5b78be6 100644
+--- a/crates/rustunes/src/engine/execution/leftover_files.rs
++++ b/crates/rustunes/src/engine/execution/leftover_files.rs
+@@ -18,7 +18,6 @@ use std::{
+ };
+ 
+ use anyhow::{Context, Result, ensure};
+-use idevice::{IdeviceService, lockdown::LockdownClient, provider::IdeviceProvider};
+ use music_protocol::protocol::{
+     afc::stat::Attributes,
+     trace::private_write,
+@@ -345,9 +344,7 @@ fn leftovers(
+ async fn phone_clock(provider: &DeviceProvider, deadline: Instant) -> Option<i128> {
+     let bound = deadline.min(Instant::now() + Duration::from_secs(15));
+     let seconds = timeout_at(bound, async {
+-        let pairing = provider.get_pairing_file().await?;
+-        let mut lockdown = LockdownClient::connect(provider).await?;
+-        lockdown.start_session(&pairing).await?;
++        let mut lockdown = provider.lockdown().await?;
+         let value = lockdown
+             .get_value(Some("TimeIntervalSince1970"), None)
+             .await?;
+diff --git a/crates/rustunes/src/engine/execution/pull.rs b/crates/rustunes/src/engine/execution/pull.rs
+index de20446..dfd36de 100644
+--- a/crates/rustunes/src/engine/execution/pull.rs
++++ b/crates/rustunes/src/engine/execution/pull.rs
+@@ -1240,10 +1240,8 @@ async fn copy_unbound(
+             continue;
+         };
+         let destination = free_name(&into, &file_name(&track), &extension, &mut used)?;
+-        // Linking never replaces a file already there.
+-        fs::hard_link(&staged, &destination)
++        crate::engine::state::layout::rename_new(&staged, &destination)
+             .with_context(|| format!("placing {}", destination.display()))?;
+-        fs::remove_file(&staged)?;
+         fs::set_permissions(
+             &destination,
+             std::os::unix::fs::PermissionsExt::from_mode(0o644),
+diff --git a/crates/rustunes/src/engine/execution/sync.rs b/crates/rustunes/src/engine/execution/sync.rs
+index 1271d77..d31561a 100644
+--- a/crates/rustunes/src/engine/execution/sync.rs
++++ b/crates/rustunes/src/engine/execution/sync.rs
+@@ -817,9 +817,6 @@ async fn run_pass(
+             .collect();
+         covers_after_batches(&mut covers, &carried);
+     }
+-    if !covers.is_empty() || batched_covers > 0 {
+-        cover::require_decoder()?;
+-    }
+     let additions = checked
+         .plan
+         .sources
+diff --git a/crates/rustunes/src/engine/state/current.rs b/crates/rustunes/src/engine/state/current.rs
+index 82c6544..23d2d06 100644
+--- a/crates/rustunes/src/engine/state/current.rs
++++ b/crates/rustunes/src/engine/state/current.rs
+@@ -7,13 +7,13 @@
+ //! (`engine::recovery::saved`) loads every saved or retained one again.
+ use std::{
+     ffi::{CString, OsStr, OsString},
+-    fs::{self, File},
++    fs::{self, File, OpenOptions},
+     future::Future,
+     os::{
+         fd::{AsRawFd, FromRawFd},
+         unix::{
+-            ffi::OsStrExt,
+-            fs::{DirBuilderExt, MetadataExt},
++            ffi::{OsStrExt, OsStringExt},
++            fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
+         },
+     },
+     path::{Component, Path, PathBuf},
+@@ -418,12 +418,12 @@ impl AttemptStorage {
+         // SAFETY: live owned descriptors, NUL-terminated single components and
+         // Linux RENAME_NOREPLACE prevent replacing any existing target entry.
+         let result = unsafe {
+-            libc::renameat2(
++            libc::renameatx_np(
+                 self.directory.as_raw_fd(),
+                 from.as_ptr(),
+                 self.parent.as_raw_fd(),
+                 to.as_ptr(),
+-                libc::RENAME_NOREPLACE,
++                libc::RENAME_EXCL,
+             )
+         };
+         if result != 0 {
+@@ -485,7 +485,14 @@ impl AttemptDirectory {
+     }
+ }
+ fn fd_path(file: &File) -> PathBuf {
+-    PathBuf::from(format!("/proc/self/fd/{}", file.as_raw_fd()))
++    // iOS has no /proc: ask for the held directory's current path.
++    let mut path = vec![0u8; libc::PATH_MAX as usize];
++    // SAFETY: F_GETPATH writes at most PATH_MAX bytes, NUL-terminated.
++    if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETPATH, path.as_mut_ptr()) } != 0 {
++        return PathBuf::from("/dev/null/unavailable");
++    }
++    path.truncate(path.iter().position(|b| *b == 0).unwrap_or(0));
++    PathBuf::from(std::ffi::OsString::from_vec(path))
+ }
+ fn component(name: &OsStr) -> Result<CString> {
+     ensure!(
+@@ -540,15 +547,15 @@ fn ensure_absent(parent: &File, name: &OsStr) -> Result<()> {
+ }
+ fn open_parent(path: &Path) -> Result<File> {
+     ensure!(path.is_absolute(), "capture parent must be absolute");
+-    let mut directory = File::open("/")?;
+-    for part in path.components() {
+-        match part {
+-            Component::RootDir | Component::CurDir => {}
+-            Component::Normal(name) => directory = open_dir_at(&directory, name)?,
+-            _ => anyhow::bail!("capture parent cannot contain parent traversal"),
+-        }
+-    }
+-    Ok(directory)
++    ensure!(
++        !path.components().any(|part| part == Component::ParentDir),
++        "capture parent cannot contain parent traversal"
++    );
++    // The app sandbox lets no process open the container's ancestors.
++    Ok(OpenOptions::new()
++        .read(true)
++        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
++        .open(path)?)
+ }
+ fn same_directory(held: &File, current: &File) -> Result<()> {
+     let a = held.metadata()?;
+diff --git a/crates/rustunes/src/engine/state/layout.rs b/crates/rustunes/src/engine/state/layout.rs
+index 0d38411..4da8e56 100644
+--- a/crates/rustunes/src/engine/state/layout.rs
++++ b/crates/rustunes/src/engine/state/layout.rs
+@@ -65,6 +65,29 @@ pub struct Pruned {
+ const PLANNING_READS: [&str; 2] = ["input.json", "retained-source.m4a"];
+ const PLANNING_READS_AT_TOP: [&str; 2] = ["run.json", "plan.json"];
+ 
++/// Move `from` to `to`, never replacing what is there. The iOS sandbox may
++/// refuse the hard link that would do it elsewhere.
++pub(crate) fn rename_new(from: &Path, to: &Path) -> std::io::Result<()> {
++    use std::{ffi::CString, os::unix::ffi::OsStrExt as _};
++    let from = CString::new(from.as_os_str().as_bytes())?;
++    let to = CString::new(to.as_os_str().as_bytes())?;
++    // SAFETY: both are NUL-terminated and live across the call.
++    if unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), libc::RENAME_EXCL) } != 0 {
++        return Err(std::io::Error::last_os_error());
++    }
++    Ok(())
++}
++
++/// Whether a process with this number runs; one that may not be asked does.
++pub(crate) fn running(process: u32) -> bool {
++    let Ok(process) = libc::pid_t::try_from(process) else {
++        return false;
++    };
++    // SAFETY: signal 0 only checks.
++    let found = unsafe { libc::kill(process, 0) } == 0;
++    found || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
++}
++
+ /// Remove the runs in `state` no journal needs, and trim the finished ones
+ /// to what planning reads again. A run stays whole while the process that
+ /// made it is running (this one included), while a journal under `devices`
+@@ -92,7 +115,7 @@ pub fn prune_runs(state: &Path) -> Result<Pruned> {
+         let Some(process) = name.to_str().and_then(run_process) else {
+             continue;
+         };
+-        if entry.file_type()?.is_dir() && !Path::new(&format!("/proc/{process}")).exists() {
++        if entry.file_type()?.is_dir() && !running(process) {
+             candidates.push(entry.path());
+         }
+     }
+diff --git a/crates/rustunes/src/engine/verification/artwork.rs b/crates/rustunes/src/engine/verification/artwork.rs
+index 994ecf4..1bc7fa1 100644
+--- a/crates/rustunes/src/engine/verification/artwork.rs
++++ b/crates/rustunes/src/engine/verification/artwork.rs
+@@ -1417,80 +1417,12 @@ fn decode_batch(
+             renditions::rgb24_bytes(width, height)?,
+         ));
+     }
+-    let mut files = renditions
+-        .iter()
+-        .map(|r| r.held.try_clone())
+-        .collect::<io::Result<Vec<_>>>()?;
+-    let (input, mut feed) = io::pipe()?;
+-    let mut command = Command::new("ffmpeg");
+-    command
+-        .env_remove("FFREPORT")
+-        .args([
+-            "-nostdin",
+-            "-hide_banner",
+-            "-v",
+-            "error",
+-            "-xerror",
+-            "-max_error_rate",
+-            "0",
+-            "-err_detect",
+-            "explode",
+-            "-protocol_whitelist",
+-            "file,pipe",
+-            "-threads",
+-            "1",
+-            "-c:v",
+-            "mjpeg",
+-            "-f",
+-            "jpeg_pipe",
+-            "-i",
+-            "/proc/self/fd/0",
+-            "-map",
+-            "0:v:0",
+-            "-an",
+-            "-sn",
+-            "-dn",
+-            "-map_metadata",
+-            "-1",
+-            "-fps_mode",
+-            "passthrough",
+-            "-threads",
+-            "1",
+-            "-noautoscale",
+-            "-pix_fmt",
+-            "rgb24",
+-            "-f",
+-            "framehash",
+-            "-hash",
+-            "sha256",
+-            "pipe:1",
+-        ])
+-        .stdin(input);
+-    let feeding =
+-        thread::Builder::new()
+-            .name("artwork-feed".into())
+-            .spawn(move || -> io::Result<()> {
+-                for file in &mut files {
+-                    file.rewind()?;
+-                    io::copy(file, &mut feed)?;
+-                }
+-                Ok(())
+-            })?;
+     let frames = renditions.len();
+-    let hashes = supervise(
+-        &mut command,
+-        move |output| frame_hashes(output, frames),
+-        control.deadline.into_std(),
+-        Arc::clone(&control.cancelled),
+-    );
+-    // Close this process's end of the pipe, so a feed the decoder stopped
+-    // reading from ends.
+-    drop(command);
+-    let fed = feeding
+-        .join()
+-        .map_err(|_| anyhow::anyhow!("JPEG feed panicked"))?;
+-    let hashes = hashes?;
+-    fed?;
++    let mut hashes = Vec::with_capacity(frames);
++    for (r, (_, _, _, rgb24_bytes)) in renditions.iter().zip(&checked) {
++        control.check()?;
++        hashes.push((*rgb24_bytes, decode_rgb24(&r.held, *rgb24_bytes)?));
++    }
+     let mut decoded = Vec::with_capacity(frames);
+     for ((r, (before, width, height, rgb24_bytes)), (size, rgb24_sha256)) in
+         renditions.iter().zip(checked).zip(hashes)
+@@ -1861,6 +1793,19 @@ fn decode_jpeg(
+ 
+ // A rendition's longer side must equal its qualified cache edge
+ // (`held_geometry`); a source APIC has no such edge and may have any geometry.
++/// SHA-256 of the decoded RGB24 pixels, decoded in process: iOS runs no
++/// FFmpeg. Any decoder error, short frame or other size is a failure.
++fn decode_rgb24(held: &File, expected: u64) -> Result<[u8; 32]> {
++    let mut file = held.try_clone()?;
++    file.rewind()?;
++    let mut bytes = Vec::new();
++    file.take(64 << 20).read_to_end(&mut bytes)?;
++    let pixels = image::load_from_memory_with_format(&bytes, image::ImageFormat::Jpeg)
++        .context("decoding JPEG")?
++        .into_rgb8();
++    ensure!(pixels.as_raw().len() as u64 == expected, "decoded JPEG frame size differs");
++    Ok(Sha256::digest(pixels.as_raw()).into())
++}
+ fn decode_jpeg_to_bound(
+     held: File,
+     expected_rgb_bytes: u64,
+@@ -1868,55 +1813,11 @@ fn decode_jpeg_to_bound(
+     cancelled: Arc<AtomicBool>,
+ ) -> Result<[u8; 32]> {
+     let metadata_before = held.metadata()?;
+-    let mut command = Command::new("ffmpeg");
+-    command
+-        .env_remove("FFREPORT")
+-        .args([
+-            "-nostdin",
+-            "-hide_banner",
+-            "-v",
+-            "error",
+-            "-xerror",
+-            "-max_error_rate",
+-            "0",
+-            "-err_detect",
+-            "explode",
+-            "-protocol_whitelist",
+-            "file,pipe",
+-            "-threads",
+-            "1",
+-            "-c:v",
+-            "mjpeg",
+-            "-f",
+-            "jpeg_pipe",
+-            "-i",
+-            "/proc/self/fd/0",
+-            "-map",
+-            "0:v:0",
+-            "-an",
+-            "-sn",
+-            "-dn",
+-            "-map_metadata",
+-            "-1",
+-            "-frames:v",
+-            "1",
+-            "-threads",
+-            "1",
+-            "-pix_fmt",
+-            "rgb24",
+-            "-c:v",
+-            "rawvideo",
+-            "-f",
+-            "rawvideo",
+-            "pipe:1",
+-        ])
+-        .stdin(Stdio::from(held.try_clone()?));
+-    let digest = supervise(
+-        &mut command,
+-        move |output| output_hash(output, expected_rgb_bytes),
+-        deadline,
+-        cancelled,
+-    )?;
++    ensure!(
++        !cancelled.load(std::sync::atomic::Ordering::Relaxed) && std::time::Instant::now() < deadline,
++        "JPEG decode cancelled"
++    );
++    let digest = decode_rgb24(&held, expected_rgb_bytes)?;
+     let after = held.metadata()?;
+     ensure!(
+         metadata_before.dev() == after.dev()
+diff --git a/crates/rustunes/src/engine/verification/audio_capture.rs b/crates/rustunes/src/engine/verification/audio_capture.rs
+index 2ec02eb..e7f9d1c 100644
+--- a/crates/rustunes/src/engine/verification/audio_capture.rs
++++ b/crates/rustunes/src/engine/verification/audio_capture.rs
+@@ -708,8 +708,7 @@ fn publish_complete_index(
+     write_json(&pending, body)?;
+     check_capture_control(deadline, cancelled)?;
+     // Only a complete, fsynced sink can publish the existing completion marker.
+-    fs::hard_link(&pending, trace.join("complete-index.json"))?;
+-    fs::remove_file(pending)?;
++    crate::engine::state::layout::rename_new(&pending, &trace.join("complete-index.json"))?;
+     File::open(trace)?.sync_all()?;
+     check_capture_control(deadline, cancelled)
+ }
+diff --git a/crates/rustunes/src/engine/verification/readiness.rs b/crates/rustunes/src/engine/verification/readiness.rs
+index 79b52b8..2cfb359 100644
+--- a/crates/rustunes/src/engine/verification/readiness.rs
++++ b/crates/rustunes/src/engine/verification/readiness.rs
+@@ -7,7 +7,6 @@
+ use std::{collections::BTreeMap, os::unix::fs::DirBuilderExt, path::Path, time::Duration};
+ 
+ use anyhow::{Context, Result};
+-use idevice::{IdeviceService, lockdown::LockdownClient, provider::IdeviceProvider};
+ use music_protocol::{
+     catalogue::{identity::LibraryIdentity, sqlite::LibraryState},
+     protocol::{afc::stat::Attributes, transfer::Transfer},
+@@ -23,6 +22,17 @@ use crate::engine::{
+ 
+ pub(crate) const SYNC_MEDIA: &str = "iTunes_Control/Sync/Media";
+ const MUSIC: &str = "iTunes_Control/Music";
++/// The signature first, as `remove_staged_operation` does.
++const STAGED_PAIR: [(&str, &str); 2] = [
++    (
++        "Sync_00000000.plist.cig",
++        "iTunes_Control/Sync/Media/Sync_00000000.plist.cig",
++    ),
++    (
++        "Sync_00000000.plist",
++        "iTunes_Control/Sync/Media/Sync_00000000.plist",
++    ),
++];
+ 
+ /// Every path the report shows, in order.
+ const PATHS: [&str; 17] = [
+@@ -276,6 +286,34 @@ impl Inspection {
+         })
+     }
+ 
++    /// The files another program left on a phone no computer has synced, when
++    /// they are all that keeps `readiness` from saying so: its staged pair,
++    /// which the phone takes only on a message that program never sent, and
++    /// its artwork index, which the phone never reads. In the order to remove.
++    pub fn clearable(&self) -> Vec<&'static str> {
++        let fresh = self.library.as_ref().is_some_and(|library| {
++            library.never_synced() && library.item_rows.inconsistency().is_none()
++        });
++        let staged: Vec<&str> = self.staged.iter().flatten().map(String::as_str).collect();
++        if !matches!(self.prefs, Prefs::Absent)
++            || !self.temporaries.is_empty()
++            || self.present(device_files::CDB)
++            || !fresh
++            || staged.iter().any(|name| !STAGED_PAIR.iter().any(|(pair, _)| pair == name))
++        {
++            return Vec::new();
++        }
++        let mut paths: Vec<_> = STAGED_PAIR
++            .iter()
++            .filter(|(name, _)| staged.contains(name))
++            .map(|(_, path)| *path)
++            .collect();
++        if self.present(device_files::ARTWORK_DB) {
++            paths.push(device_files::ARTWORK_DB);
++        }
++        paths
++    }
++
+     /// The report, without the identity itself: only whether it is there and
+     /// whether it is the one `rustunes init` created.
+     pub fn report(&self, readiness: &Readiness) -> Value {
+@@ -306,6 +344,7 @@ impl Inspection {
+             json!({
+                 "user_version": library.user_version,
+                 "items": library.item_rows.items,
++                "songs": library.item_rows.songs,
+                 "companion_rows": library.item_rows.companions.iter().map(|c| (c.table.to_owned(), json!({"rows": c.rows, "missing": c.missing, "stray": c.stray}))).collect::<serde_json::Map<_, _>>(),
+                 "leftover_songs": library.item_rows.stray_tracks,
+                 "songs_until_cleared": library.item_rows.songs_until_cleared(),
+@@ -336,6 +375,7 @@ impl Inspection {
+                 Readiness::InitUnfinished => json!({"state": "init_unfinished"}),
+                 Readiness::Unclear(reasons) => json!({"state": "unclear", "reasons": reasons}),
+             },
++            "clearable": self.clearable(),
+             "phone_writes": 0,
+         })
+     }
+@@ -484,14 +524,10 @@ async fn lockdown_details(
+ ) -> Result<(String, String, String, String)> {
+     let bound = deadline.min(Instant::now() + Duration::from_secs(15));
+     timeout_at(bound, async {
+-        let pairing = provider.get_pairing_file().await?;
+-        let mut lockdown = LockdownClient::connect(provider)
+-            .await
+-            .context("connecting to Lockdown")?;
+-        lockdown
+-            .start_session(&pairing)
++        let mut lockdown = provider
++            .lockdown()
+             .await
+-            .context("starting existing paired Lockdown session")?;
++            .context("opening a Lockdown session")?;
+         let mut values = Vec::new();
+         for key in [
+             "ProductType",
+diff --git a/crates/rustunes/src/engine/verification/readiness/tests.rs b/crates/rustunes/src/engine/verification/readiness/tests.rs
+index 0b2cb22..6e2e451 100644
+--- a/crates/rustunes/src/engine/verification/readiness/tests.rs
++++ b/crates/rustunes/src/engine/verification/readiness/tests.rs
+@@ -574,3 +574,62 @@ fn a_track_without_a_companion_row_is_not_ready() {
+         ]
+     );
+ }
++
++#[test]
++fn only_another_programs_leftovers_on_an_unsynced_phone_are_clearable() {
++    let left = || {
++        let mut phone = fresh();
++        set(&mut phone, device_files::ARTWORK_DB);
++        set(&mut phone, SYNC_MEDIA);
++        phone.staged = Some(vec![
++            "Sync_00000000.plist.cig".into(),
++            "Sync_00000000.plist".into(),
++        ]);
++        phone
++    };
++    // The reported phone: exactly these two reasons, and nothing else.
++    let phone = left();
++    assert_eq!(unclear(phone.readiness(None).unwrap()).len(), 2);
++    assert_eq!(
++        phone.clearable(),
++        [
++            "iTunes_Control/Sync/Media/Sync_00000000.plist.cig",
++            "iTunes_Control/Sync/Media/Sync_00000000.plist",
++            device_files::ARTWORK_DB,
++        ]
++    );
++    // Once they are gone, the unchanged rules call it never synced.
++    let mut cleared = left();
++    cleared.staged = Some(Vec::new());
++    for (path, state) in &mut cleared.paths {
++        if *path == device_files::ARTWORK_DB {
++            *state = None;
++        }
++    }
++    assert_eq!(cleared.readiness(None).unwrap(), Readiness::NeverSynced);
++    assert!(cleared.clearable().is_empty());
++
++    let refused: [(&str, fn(&mut Inspection)); 8] = [
++        ("cdb", |p| set(p, device_files::CDB)),
++        ("synced", |p| p.library = Some(synced_library())),
++        ("no database", |p| p.library = None),
++        ("synced rows", |p| {
++            p.library.as_mut().unwrap().synced_rows[0].1 = 1
++        }),
++        ("inconsistent", |p| {
++            p.library.as_mut().unwrap().item_rows = item_rows(3, &[(COMPANION_TABLES[0], 1, 0)])
++        }),
++        ("another file", |p| {
++            p.staged.as_mut().unwrap().push("Sync_00000001.plist".into())
++        }),
++        ("prefs", |p| p.prefs = Prefs::Invalid("x".into())),
++        ("temporary", |p| {
++            p.temporaries.push((device_files::PREFS_TEMPORARY, None))
++        }),
++    ];
++    for (name, change) in refused {
++        let mut phone = left();
++        change(&mut phone);
++        assert!(phone.clearable().is_empty(), "{name}");
++    }
++}

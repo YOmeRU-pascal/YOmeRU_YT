@@ -103,7 +103,7 @@ static NSError *YTKACEWaitForRemux(NSURL *source, NSURL *destination,
 static NSError *YTKACEWaitForArtwork(NSData *data, NSURL *mediaURL) {
     dispatch_semaphore_t semaphore = dispatch_semaphore_create(0);
     __block NSError *result = nil;
-    [YTKACEFFmpegMuxer embedArtworkData:data mediaURL:mediaURL
+    [YTKACEFFmpegMuxer embedArtworkData:data title:nil artist:nil mediaURL:mediaURL
         completion:^(NSError *error) {
             result = error;
             dispatch_semaphore_signal(semaphore);

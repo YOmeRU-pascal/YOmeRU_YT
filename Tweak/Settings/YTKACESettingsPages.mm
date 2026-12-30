@@ -1,5 +1,6 @@
 #import "YTKACESettingsPages.h"
 #import "../UI/OverlayButtonHost.h"
+#import "../Features/Downloads/AppleMusicExport.h"
 #import "../Features/Downloads/DownloadLog.h"
 #import "YTKACESettingsSearch.h"
 #import "../Features/Downloads/SABRDownloader.h"
@@ -2683,6 +2684,10 @@ static NSDictionary *YTKACEDownloadsDefinition(void) {
     YTKACEAction importMedia = ^(UIViewController *controller) {
         [(YTKACEOptionsController *)controller chooseImportCategory];
     };
+    YTKACEAction setUpMusic = ^(UIViewController *controller) {
+        __weak UIViewController *weakController = controller;
+        YTKACESetUpAppleMusic(^{ return weakController; });
+    };
     YTKACEAction clearCache = ^(UIViewController *controller) {
         NSFileManager *manager = NSFileManager.defaultManager;
         NSURL *cache = [YTKACEApplicationSupportDirectory()
@@ -2724,8 +2729,9 @@ static NSDictionary *YTKACEDownloadsDefinition(void) {
                          @[@0, @1, @2, @3], 1, @"", @""),
             YTKACEPicker(@"Save Audio To",
                          @"YTKACE.Preference.Downloads.AudioSaveLocation",
-                         @[@"YTKACE Library", @"Photos", @"Ask", @"Share Sheet"],
-                         @[@0, @1, @2, @3], 0, @"", @""),
+                         @[@"YTKACE Library", @"Files", @"Apple Music", @"Photos", @"Ask", @"Share Sheet"],
+                         @[@0, @4, @5, @1, @2, @3], 0, @"", @""),
+            YTKACEActionDetail(@"Apple Music Setup", @"Pair once so audio can be added to Apple Music without a computer.", setUpMusic),
             YTKACEPickerDetail(@"Video Quality",
                 @"Skip the quality list and use the best at or below this.",
                 @"YTKACE.Preference.Downloads.DefaultQuality",

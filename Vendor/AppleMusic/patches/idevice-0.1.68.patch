@@ -1,0 +1,60 @@
+--- src/lib.rs	2006-07-24 04:21:28.000000000 +0300
++++ src/lib.rs	2026-12-30 11:55:14.732455700 +0300
+@@ -97,6 +97,9 @@
+     // │ │ │    `#[warn(async_fn_in_trait)]` on by default rustc (async_fn_in_trait) [66, 5]
+     #[allow(async_fn_in_trait)]
+     async fn connect(provider: &dyn IdeviceProvider) -> Result<Self, IdeviceError> {
++        if let Some(direct) = provider.service(&Self::service_name()) {
++            return Self::from_stream(direct.await?).await;
++        }
+         let mut lockdown = LockdownClient::connect(provider).await?;
+ 
+         let legacy = lockdown
+--- src/provider.rs	2006-07-24 04:21:28.000000000 +0300
++++ src/provider.rs	2026-12-30 11:55:14.731455700 +0300
+@@ -45,6 +45,16 @@
+     fn get_pairing_file(
+         &self,
+     ) -> Pin<Box<dyn Future<Output = Result<PairingFile, IdeviceError>> + Send>>;
++
++    /// A ready connection to a lockdown service reached without a lockdown
++    /// session (over an RSD tunnel); `None` uses lockdown.
++    #[allow(clippy::type_complexity)]
++    fn service(
++        &self,
++        _name: &str,
++    ) -> Option<Pin<Box<dyn Future<Output = Result<Idevice, IdeviceError>> + Send>>> {
++        None
++    }
+ }
+ 
+ pub trait RsdProvider: Unpin + Send + Sync + std::fmt::Debug {
+--- src/remote_pairing/responder.rs	2006-07-24 04:21:28.000000000 +0300
++++ src/remote_pairing/responder.rs	2026-12-30 11:55:14.732455700 +0300
+@@ -67,6 +67,9 @@
+     /// Advertise pinless pairing support. When enabled, pair-setup uses Apple's
+     /// conventional all-zero setup code instead of a user-entered random PIN.
+     pub allows_pinless_pairing: bool,
++    /// Setup code to use instead of a random one, so it can be shown before
++    /// the device connects.
++    pub setup_pin: Option<String>,
+ }
+ 
+ impl PairableHostInfo {
+@@ -118,6 +121,7 @@
+             wire_protocol_version: 26,
+             alt_irk: [0u8; 16],
+             allows_pinless_pairing: false,
++            setup_pin: None,
+         }
+     }
+ }
+@@ -267,6 +271,8 @@
+ 
+         let pin = if self.host_info.allows_pinless_pairing {
+             "000000".to_string()
++        } else if let Some(pin) = &self.host_info.setup_pin {
++            pin.clone()
+         } else {
+             format!("{:06}", rand::rng().random_range(0..1_000_000))
+         };

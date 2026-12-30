@@ -1,4 +1,5 @@
 #import "FFmpegMuxer.h"
+#import <CoreMedia/CMMetadata.h>
 #import <copyfile.h>
 
 #define AVMediaType YTKACEFFmpegMediaType
@@ -825,9 +826,12 @@ static BOOL YTKACEPatchTextSampleDescription(NSURL *URL,
 }
 
 + (void)embedArtworkData:(NSData *)artworkData
+                    title:(NSString *)title
+                   artist:(NSString *)artist
                  mediaURL:(NSURL *)mediaURL
                completion:(YTKACEFFmpegCompletion)completion {
-    if (artworkData.length == 0 || mediaURL == nil) {
+    if ((artworkData.length == 0 && title.length == 0 && artist.length == 0) ||
+        mediaURL == nil) {
         completion(YTKACEFFmpegError(AVERROR(EINVAL), @"Read artwork"));
         return;
     }
@@ -849,13 +853,28 @@ static BOOL YTKACEPatchTextSampleDescription(NSURL *URL,
         URLByAppendingPathComponent:[NSString stringWithFormat:@".%@-artwork.%@",
             NSUUID.UUID.UUIDString, extension.length == 0 ? @"mp4" : extension]];
     [NSFileManager.defaultManager removeItemAtURL:temporary error:nil];
-    AVMutableMetadataItem *artwork = [AVMutableMetadataItem metadataItem];
-    artwork.identifier = AVMetadataCommonIdentifierArtwork;
-    artwork.value = artworkData;
-    artwork.dataType = @"com.apple.metadata.datatype.JPEG";
     NSMutableArray<AVMetadataItem *> *metadata = [asset.commonMetadata mutableCopy] ?:
         [NSMutableArray array];
-    [metadata addObject:artwork];
+    void (^add)(AVMetadataIdentifier, id<NSObject, NSCopying>, NSString *) =
+        ^(AVMetadataIdentifier identifier, id<NSObject, NSCopying> value, NSString *type) {
+            [metadata removeObjectsInArray:[AVMetadataItem
+                metadataItemsFromArray:metadata filteredByIdentifier:identifier]];
+            AVMutableMetadataItem *item = [AVMutableMetadataItem metadataItem];
+            item.identifier = identifier;
+            item.value = value;
+            item.dataType = type;
+            [metadata addObject:item];
+        };
+    if (artworkData.length != 0) {
+        add(AVMetadataCommonIdentifierArtwork, artworkData, @"com.apple.metadata.datatype.JPEG");
+    }
+    NSString *text = (__bridge NSString *)kCMMetadataBaseDataType_UTF8;
+    if (title.length != 0) {
+        add(AVMetadataCommonIdentifierTitle, title, text);
+        // Its own album, as a single: Music shows one cover per album.
+        add(AVMetadataCommonIdentifierAlbumName, title, text);
+    }
+    if (artist.length != 0) add(AVMetadataCommonIdentifierArtist, artist, text);
     exporter.metadata = metadata;
     exporter.outputURL = temporary;
     exporter.outputFileType = outputType;
